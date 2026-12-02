@@ -29,7 +29,7 @@ def calcular_costes_base_por_operador(capacidad_vuelo: int = 180) -> Dict[Operad
     e1 = (42.08 * 0.95 * 186.0) / 180.0
     gaps = {
         Operador.UX: 20.0,
-        Operador.FR: 0.0,
+        Operador.FR: 1.0,
         Operador.U2: 10.0,
         Operador.VY: 10.0,
     }
