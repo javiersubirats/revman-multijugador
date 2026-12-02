@@ -43,13 +43,14 @@ CASK_EX_FUEL_EUR_POR_ASIENTO: Dict[Operador, float] = {
 
 def calcular_costes_base_por_operador(
     capacidad_vuelo: int = 180,
+    distance: int = 1200,
     usar_ex_fuel: bool = False,
     cask_por_operador: Optional[Dict[Operador, float]] = None,
 ) -> Dict[Operador, float]:
     tabla_cask = cask_por_operador or (
         CASK_EX_FUEL_EUR_POR_ASIENTO if usar_ex_fuel else CASK_TOTAL_EUR_POR_ASIENTO
     )
-    return {op: round(tabla_cask[op] * capacidad_vuelo, 4) for op in Operador}
+    return {op: round(tabla_cask[op] * distance * capacidad_vuelo, 4) for op in Operador}
 
 
 class CalculadorCostesYBeneficio:
