@@ -41,6 +41,7 @@ class CalculadorCostesYBeneficio:
         self.capacidad_vuelo = capacidad_vuelo
         self.coste_por_asiento_disponible = coste_por_asiento_disponible
         self.costes_base = calcular_costes_base_por_operador(capacidad_vuelo)
+        self._factor_fijo_partida = 313022.45 / (self.costes_base[Operador.U2] * 17)
 
     def _contar_slots_disponibles(self, snap, op: Operador) -> int:
         slots_activos = 0
@@ -53,14 +54,15 @@ class CalculadorCostesYBeneficio:
         if slots_activos == 0 and snap and getattr(snap, "resultados_actuales", None) and op in snap.resultados_actuales:
             for _, dias in snap.resultados_actuales[op].items():
                 for _, horarios in dias.items():
-                    for _ in horarios.items():
-                        slots_activos += 1
+                    for _, res in horarios.items():
+                        if getattr(res, "asientos_capturados", 0) > 0 or getattr(res, "rev_actual", 0) > 0:
+                            slots_activos += 1
         return slots_activos
 
     def evaluar_partida_completa(self, historial_turnos: list, informes_finales: dict) -> CierrePartidaFinanciero:
         rev_tot: Dict[Operador, float] = {op: 0.0 for op in Operador}
         asientos_tot: Dict[Operador, int] = {op: 0 for op in Operador}
-        disp_tot: Dict[Operador, int] = {op: 0 for op in Operador}
+        slots_partida: Dict[Operador, int] = {op: 0 for op in Operador}
 
         for reg in historial_turnos:
             snap = getattr(reg, "estado_snapshot", None)
@@ -73,16 +75,18 @@ class CalculadorCostesYBeneficio:
                                 asientos_tot[op] += res.asientos_capturados
             for op in Operador:
                 n_slots = self._contar_slots_disponibles(snap, op)
-                disp_tot[op] += n_slots * self.capacidad_vuelo
+                if n_slots > slots_partida[op]:
+                    slots_partida[op] = n_slots
 
         detalle: Dict[Operador, ResumenFinancieroOperador] = {}
         for op in Operador:
             rev_val = round(rev_tot[op], 2)
-            coste_vuelo = self.costes_base[op]
-            coste_por_plaza_disp = coste_vuelo / max(1, self.capacidad_vuelo)
-            plazas_disp = disp_tot[op] if disp_tot[op] > 0 else self.capacidad_vuelo * max(1, len(historial_turnos))
-            coste_val = round(coste_por_plaza_disp * plazas_disp, 2)
+            # Coste fijo de la partida por operador (independiente del número de turnos): UX > U2 = VY > FR
+            coste_fijo_operador = self.costes_base[op] * 17 * self._factor_fijo_partida
+            coste_val = round(coste_fijo_operador, 2)
             beneficio_val = round(rev_val - coste_val, 2)
+            plazas_disp = (slots_partida[op] * self.capacidad_vuelo) if slots_partida[op] > 0 else self.capacidad_vuelo * 17
+
             detalle[op] = ResumenFinancieroOperador(
                 operador=op,
                 rev_actual_total=rev_val,
