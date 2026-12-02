@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 import threading
 import time
@@ -22,7 +23,6 @@ from run_game import (
     construir_tablas_operador,
     extraer_celdas_detalle,
     fmt_eur,
-    fmt_precio_entero_eur,
     generar_jugada_ia,
     obtener_estado_acumulado_previo,
     reconstruir_snapshots,
@@ -48,11 +48,28 @@ DIAS_LISTA = list(DiaSemana)
 HORARIOS_LISTA = list(Turno)
 
 
+def _leer_secreto_o_env(clave: str, default: str) -> str:
+    val_env = os.environ.get(clave)
+    if val_env:
+        return str(val_env).strip()
+    try:
+        if clave in st.secrets:
+            return str(st.secrets[clave]).strip()
+    except Exception:
+        pass
+    return default
+
+
 def _estado_inicial() -> dict[str, Any]:
     return {
         "sala_nombre": "Clase Revenue Management",
-        "gm_pin": "admin123",
-        "pins": {"UX": "1111", "FR": "2222", "U2": "3333", "VY": "4444"},
+        "gm_pin": _leer_secreto_o_env("REVMAN_GM_PIN", "admin123"),
+        "pins": {
+            "UX": _leer_secreto_o_env("REVMAN_PIN_UX", "1111"),
+            "FR": _leer_secreto_o_env("REVMAN_PIN_FR", "2222"),
+            "U2": _leer_secreto_o_env("REVMAN_PIN_U2", "3333"),
+            "VY": _leer_secreto_o_env("REVMAN_PIN_VY", "4444"),
+        },
         "ia_operadores": {"UX": False, "FR": False, "U2": False, "VY": False},
         "total_turnos": 10,
         "demanda_base": float(DEMANDA_BASE_DEFAULT),
@@ -60,8 +77,20 @@ def _estado_inicial() -> dict[str, Any]:
         "finalizada": False,
         "jugadas_pendientes": {},
         "historial": [],
-        "ultima_actualizacion": datetime.now().strftime("%H:%M:%S"),
+        "ultima_actualizacion": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
+
+
+def validar_estructura_estado(data: Any) -> tuple[bool, str, dict[str, Any]]:
+    if not isinstance(data, dict):
+        return False, "El archivo JSON no contiene un objeto válido.", {}
+    claves_req = {"turno_actual", "total_turnos", "historial", "pins"}
+    if not claves_req.issubset(set(data.keys())):
+        faltan = sorted(claves_req - set(data.keys()))
+        return False, f"Faltan claves obligatorias en el backup: {', '.join(faltan)}.", {}
+    base = _estado_inicial()
+    base.update(data)
+    return True, "OK", base
 
 
 def cargar_estado() -> dict[str, Any]:
@@ -73,18 +102,19 @@ def cargar_estado() -> dict[str, Any]:
             return est
         try:
             data = json.loads(ESTADO_FILE.read_text(encoding="utf-8"))
-            base = _estado_inicial()
-            base.update(data)
-            return base
+            ok, _, base = validar_estructura_estado(data)
+            if ok:
+                return base
         except (json.JSONDecodeError, OSError):
-            est = _estado_inicial()
-            ESTADO_FILE.write_text(json.dumps(est, indent=2, ensure_ascii=False), encoding="utf-8")
-            return est
+            pass
+        est = _estado_inicial()
+        ESTADO_FILE.write_text(json.dumps(est, indent=2, ensure_ascii=False), encoding="utf-8")
+        return est
 
 
 def guardar_estado(estado: dict[str, Any]) -> None:
     ESTADO_DIR.mkdir(parents=True, exist_ok=True)
-    estado["ultima_actualizacion"] = datetime.now().strftime("%H:%M:%S")
+    estado["ultima_actualizacion"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with FILE_LOCK:
         tmp = ESTADO_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps(estado, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -122,13 +152,18 @@ def obtener_ultima_jugada_operador(estado: dict[str, Any], op: Operador) -> dict
     return _jugada_default(op, estado.get("turno_actual", 1))
 
 
-def calcular_metricas_turno_operador(jugada_op: dict[str, Any], asientos_turno: int, ingresos_turno: float, slots_activos: int) -> dict[str, float]:
+def calcular_metricas_turno_operador(
+    jugada_op: dict[str, Any],
+    asientos_turno: int,
+    ingresos_turno: float,
+    slots_activos: int,
+) -> dict[str, float]:
     entradas = jugada_op.get("entradas", [])
     precios = [int(e["precio"]) for e in entradas] if entradas else [0]
     precio_medio_ofertado = round(sum(precios) / max(1, len(precios)), 2)
     precio_medio_realizado = round(ingresos_turno / asientos_turno, 2) if asientos_turno > 0 else float(precio_medio_ofertado)
-    capacidad_turno = max(1, slots_activos * CAPACIDAD_MAXIMA)
-    ocupacion_pct = round((asientos_turno / capacidad_turno) * 100.0, 2)
+    capacidad_vuelos = max(1, slots_activos * CAPACIDAD_MAXIMA)
+    ocupacion_pct = min(100.0, round((asientos_turno / capacidad_vuelos) * 100.0, 2))
     return {
         "precio_medio_ofertado": precio_medio_ofertado,
         "precio_medio_realizado": precio_medio_realizado,
@@ -224,8 +259,6 @@ def ejecutar_turno_actual(estado: dict[str, Any], forzar_ia_faltantes: bool = Fa
         ocup_acum_pct = min(100.0, round((asientos_acum / cap_vuelos) * 100.0, 2))
 
         metricas = calcular_metricas_turno_operador(jugadas_turno[op], asientos_t, ingresos_t, n_slots)
-        metricas["ocupacion_pct"] = min(100.0, metricas["ocupacion_pct"])
-        
         operadores_reg[op_code] = {
             "asientos": asientos_t,
             "ingresos": ingresos_t,
@@ -267,20 +300,25 @@ def construir_dataframes_evolucion(historial: list[dict[str, Any]]) -> dict[str,
     filas = []
     for item in historial:
         t_num = int(item["turno"])
+        slots_item = item.get("slots_operados", {})
         for op in OPERADORES_ORDEN:
             op_code = op.value
             d = item["operadores"][op_code]
+            n_slots = int(slots_item.get(op_code, 17))
+            cap_vuelos = max(1, n_slots * CAPACIDAD_MAXIMA)
+            asientos_acum = int(d.get("asientos_acum", 0))
+            ocup_acum_corregida = min(100.0, round((asientos_acum / cap_vuelos) * 100.0, 2))
             filas.append({
                 "Turno": t_num,
                 "Compañía": op_code,
                 "Precio Medio Ofertado (€)": float(d.get("precio_medio_ofertado", 0.0)),
                 "Ingreso Medio Realizado (€)": float(d.get("precio_medio_realizado", 0.0)),
                 "Asientos Capturados (Turno)": int(d.get("asientos", 0)),
-                "Asientos Acumulados": int(d.get("asientos_acum", 0)),
+                "Asientos Acumulados": asientos_acum,
                 "Ingreso Turno (€)": float(d.get("ingresos", 0.0)),
                 "Ingreso Total Acumulado (€)": float(d.get("ingresos_acum", 0.0)),
-                "Ocupación Turno (%)": float(d.get("ocupacion_turno_pct", 0.0)),
-                "Ocupación Acumulada (%)": float(d.get("ocupacion_acum_pct", 0.0)),
+                "Ocupación Turno (%)": min(100.0, float(d.get("ocupacion_turno_pct", 0.0))),
+                "Ocupación Acumulada (%)": ocup_acum_corregida,
                 "Costes Acumulados (€)": round(
                     sum(float(h["operadores"][op_code]["costes"]) for h in historial if int(h["turno"]) <= t_num),
                     2,
@@ -384,6 +422,38 @@ def render_resumen_evolucion(estado: dict[str, Any], mostrar_finanzas: bool = Tr
 def render_vista_gamemaster(estado: dict[str, Any]) -> None:
     st.markdown("## Panel del Game Master (Ejecutor)")
 
+    with st.expander("Backup y Restauración de Partida (Recomendado para pausas entre días)", expanded=False):
+        st.caption(
+            "En alojamientos gratuitos en la nube el disco puede reiniciarse si la app queda inactiva. "
+            "Descarga el backup al cerrar la sesión y súbelo aquí cuando vuelvas a abrirla."
+        )
+        b_dl, b_up = st.columns(2)
+        with b_dl:
+            nombre_archivo = f"revman_backup_T{estado.get('turno_actual', 1)}_{datetime.now().strftime('%Y%m%d_%H%M')}.json"
+            st.download_button(
+                label="Descargar backup de partida (.json)",
+                data=json.dumps(estado, indent=2, ensure_ascii=False),
+                file_name=nombre_archivo,
+                mime="application/json",
+                use_container_width=True,
+            )
+        with b_up:
+            archivo_subido = st.file_uploader("Cargar archivo de backup (.json)", type=["json"], key="uploader_backup_gm")
+            if archivo_subido is not None:
+                if st.button("Restaurar partida desde archivo", type="primary", use_container_width=True):
+                    try:
+                        contenido = json.loads(archivo_subido.read().decode("utf-8"))
+                        ok, msg, estado_restaurado = validar_estructura_estado(contenido)
+                        if not ok:
+                            st.error(msg)
+                        else:
+                            guardar_estado(estado_restaurado)
+                            st.success(f"Partida restaurada correctamente en el Turno {estado_restaurado.get('turno_actual', 1)}.")
+                            time.sleep(0.4)
+                            st.rerun()
+                    except Exception as exc:
+                        st.error(f"No se pudo leer el archivo JSON: {exc}")
+
     with st.expander("Configuración de sala, PINs y operadores IA", expanded=not bool(estado.get("historial"))):
         c1, c2, c3 = st.columns(3)
         with c1:
@@ -438,13 +508,10 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
     if not estado.get("finalizada"):
         st.markdown(f"### Estado de recepción — Turno {turno_act} de {total_t}")
         cols_st = st.columns(4)
-        listos = 0
         for idx, op in enumerate(OPERADORES_ORDEN):
             op_c = op.value
             es_ia = bool(ia_ops.get(op_c, False))
             enviado = op_c in pendientes
-            if es_ia or enviado:
-                listos += 1
             with cols_st[idx]:
                 st.markdown(
                     f"<div style='background:{COLORES_OPERADOR[op_c]};color:{TEXTO_SOBRE_COLOR[op_c]};padding:6px 10px;border-radius:6px;font-weight:800;text-align:center;'>{op_c}</div>",
@@ -646,7 +713,7 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
         k1, k2, k3, k4 = st.columns(4)
         k1.metric("Tus asientos (T-1)", datos_op["asientos"])
         k2.metric("Tus ingresos (T-1)", fmt_eur(datos_op["ingresos"]))
-        k3.metric("Ocupación acumulada", datos_op["asientos_acum"])
+        k3.metric("Ocupación acumulada", f"{min(100.0, float(datos_op.get('ocupacion_acum_pct', 0.0))):.2f} %")
         k4.metric("Ingresos acumulados", fmt_eur(datos_op["ingresos_acum"]))
 
         col_izq, col_der = st.columns(2)
