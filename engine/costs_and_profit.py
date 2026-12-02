@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict
+from typing import Dict, Optional
 
 from domain.models import Operador
 
@@ -25,23 +25,63 @@ class CierrePartidaFinanciero:
     detalle_por_operador: Dict[Operador, ResumenFinancieroOperador]
 
 
-def calcular_costes_base_por_operador(capacidad_vuelo: int = 180) -> Dict[Operador, float]:
-    e1 = (42.08 * 0.95 * 186.0) / 180.0
-    gaps = {
-        Operador.UX: 20.0,
-        Operador.FR: 1.0,
-        Operador.U2: 10.0,
-        Operador.VY: 10.0,
-    }
-    return {op: round(e1 + gaps[op] * capacidad_vuelo, 4) for op in Operador}
+# CASK total orientativo (2025/2026) en EUR por asiento (céntimos € / 100)
+CASK_TOTAL_EUR_POR_ASIENTO: Dict[Operador, float] = {
+    Operador.FR: 0.0415,  # ~4,0 - 4,3 cént. € (ULCC, base 0%)
+    Operador.VY: 0.0590,  # ~5,6 - 6,2 cént. € (Low Cost hub, +35% a +50% vs FR)
+    Operador.U2: 0.0695,  # ~6,5 - 7,4 cént. € (Aeropuerto primario, +55% a +75% vs FR)
+    Operador.UX: 0.0770,  # ~7,2 - 8,2 cént. € (Red / Hybrid-Legacy ST/MT, +75% a +95% vs FR)
+}
+
+CASK_EX_FUEL_EUR_POR_ASIENTO: Dict[Operador, float] = {
+    Operador.FR: 0.0250,  # ~2,4 - 2,6 cént. €
+    Operador.VY: 0.0430,  # ~4,2 - 4,4 cént. €
+    Operador.U2: 0.0510,  # ~4,8 - 5,4 cént. €
+    Operador.UX: 0.0590,  # ~5,5 - 6,3 cént. €
+}
+
+
+def calcular_costes_base_por_operador(
+    capacidad_vuelo: int = 180,
+    usar_ex_fuel: bool = False,
+    cask_por_operador: Optional[Dict[Operador, float]] = None,
+) -> Dict[Operador, float]:
+    tabla_cask = cask_por_operador or (
+        CASK_EX_FUEL_EUR_POR_ASIENTO if usar_ex_fuel else CASK_TOTAL_EUR_POR_ASIENTO
+    )
+    return {op: round(tabla_cask[op] * capacidad_vuelo, 4) for op in Operador}
 
 
 class CalculadorCostesYBeneficio:
-    def __init__(self, capacidad_vuelo: int = 180, coste_por_asiento_disponible: bool = True) -> None:
+    def __init__(
+        self,
+        capacidad_vuelo: int = 180,
+        slots_partida: int = 17,
+        usar_ex_fuel: bool = False,
+        cask_por_operador: Optional[Dict[Operador, float]] = None,
+        anclar_operador: Optional[Operador] = None,
+        importe_ancla: Optional[float] = None,
+    ) -> None:
         self.capacidad_vuelo = capacidad_vuelo
-        self.coste_por_asiento_disponible = coste_por_asiento_disponible
-        self.costes_base = calcular_costes_base_por_operador(capacidad_vuelo)
-        self._factor_fijo_partida = 313022.45 / (self.costes_base[Operador.U2] * 17)
+        self.slots_partida = slots_partida
+        self.costes_vuelo_base = calcular_costes_base_por_operador(
+            capacidad_vuelo=capacidad_vuelo,
+            usar_ex_fuel=usar_ex_fuel,
+            cask_por_operador=cask_por_operador,
+        )
+        # Coste fijo base de la partida (independiente del número de turnos)
+        costes_fijos_partida = {
+            op: self.costes_vuelo_base[op] * self.slots_partida for op in Operador
+        }
+        if anclar_operador is not None and importe_ancla is not None and costes_fijos_partida[anclar_operador] > 0:
+            factor = importe_ancla / costes_fijos_partida[anclar_operador]
+            self.costes_fijos_partida = {
+                op: round(val * factor, 2) for op, val in costes_fijos_partida.items()
+            }
+        else:
+            self.costes_fijos_partida = {
+                op: round(val, 2) for op, val in costes_fijos_partida.items()
+            }
 
     def _contar_slots_disponibles(self, snap, op: Operador) -> int:
         slots_activos = 0
@@ -62,7 +102,7 @@ class CalculadorCostesYBeneficio:
     def evaluar_partida_completa(self, historial_turnos: list, informes_finales: dict) -> CierrePartidaFinanciero:
         rev_tot: Dict[Operador, float] = {op: 0.0 for op in Operador}
         asientos_tot: Dict[Operador, int] = {op: 0 for op in Operador}
-        slots_partida: Dict[Operador, int] = {op: 0 for op in Operador}
+        max_slots_op: Dict[Operador, int] = {op: 0 for op in Operador}
 
         for reg in historial_turnos:
             snap = getattr(reg, "estado_snapshot", None)
@@ -75,17 +115,16 @@ class CalculadorCostesYBeneficio:
                                 asientos_tot[op] += res.asientos_capturados
             for op in Operador:
                 n_slots = self._contar_slots_disponibles(snap, op)
-                if n_slots > slots_partida[op]:
-                    slots_partida[op] = n_slots
+                if n_slots > max_slots_op[op]:
+                    max_slots_op[op] = n_slots
 
         detalle: Dict[Operador, ResumenFinancieroOperador] = {}
         for op in Operador:
             rev_val = round(rev_tot[op], 2)
-            # Coste fijo de la partida por operador (independiente del número de turnos): UX > U2 = VY > FR
-            coste_fijo_operador = self.costes_base[op] * 17 * self._factor_fijo_partida
-            coste_val = round(coste_fijo_operador, 2)
+            coste_val = self.costes_fijos_partida[op]
             beneficio_val = round(rev_val - coste_val, 2)
-            plazas_disp = (slots_partida[op] * self.capacidad_vuelo) if slots_partida[op] > 0 else self.capacidad_vuelo * 17
+            slots_ref = max_slots_op[op] if max_slots_op[op] > 0 else self.slots_partida
+            plazas_disp = slots_ref * self.capacidad_vuelo
 
             detalle[op] = ResumenFinancieroOperador(
                 operador=op,
