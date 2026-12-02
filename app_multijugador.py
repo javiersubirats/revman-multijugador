@@ -1,0 +1,728 @@
+from __future__ import annotations
+
+import json
+import random
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import streamlit as st
+
+from domain.models import CeldaJugada, DiaSemana, Operador, SlotTarifario, Turno
+from engine.costs_and_profit import CalculadorCostesYBeneficio
+from run_game import (
+    BLOQUEADAS,
+    CAPACIDAD_MAXIMA,
+    DEMANDA_BASE_DEFAULT,
+    RegistroSimple,
+    construir_precios_competencia_t1,
+    construir_tablas_operador,
+    extraer_celdas_detalle,
+    fmt_eur,
+    fmt_precio_entero_eur,
+    generar_jugada_ia,
+    obtener_estado_acumulado_previo,
+    reconstruir_snapshots,
+    sanear_jugada_humana,
+    simular_turno,
+)
+from ui.local_html_turn_ui import (
+    BORDE_CELDA_OPERADOR,
+    COLORES_OPERADOR,
+    FONDO_CELDA_OPERADOR,
+    TEXTO_SOBRE_COLOR,
+    _render_bloque_competidor_t1,
+    _render_matriz_3x7,
+)
+
+RAIZ = Path(__file__).resolve().parent
+ESTADO_DIR = RAIZ / "salida_multijugador"
+ESTADO_FILE = ESTADO_DIR / "estado_sala.json"
+FILE_LOCK = threading.Lock()
+
+OPERADORES_ORDEN = [Operador.UX, Operador.FR, Operador.U2, Operador.VY]
+DIAS_LISTA = list(DiaSemana)
+HORARIOS_LISTA = list(Turno)
+
+
+def _estado_inicial() -> dict[str, Any]:
+    return {
+        "sala_nombre": "Clase Revenue Management",
+        "gm_pin": "admin123",
+        "pins": {"UX": "1111", "FR": "2222", "U2": "3333", "VY": "4444"},
+        "ia_operadores": {"UX": False, "FR": False, "U2": False, "VY": False},
+        "total_turnos": 10,
+        "demanda_base": float(DEMANDA_BASE_DEFAULT),
+        "turno_actual": 1,
+        "finalizada": False,
+        "jugadas_pendientes": {},
+        "historial": [],
+        "ultima_actualizacion": datetime.now().strftime("%H:%M:%S"),
+    }
+
+
+def cargar_estado() -> dict[str, Any]:
+    ESTADO_DIR.mkdir(parents=True, exist_ok=True)
+    with FILE_LOCK:
+        if not ESTADO_FILE.exists():
+            est = _estado_inicial()
+            ESTADO_FILE.write_text(json.dumps(est, indent=2, ensure_ascii=False), encoding="utf-8")
+            return est
+        try:
+            data = json.loads(ESTADO_FILE.read_text(encoding="utf-8"))
+            base = _estado_inicial()
+            base.update(data)
+            return base
+        except (json.JSONDecodeError, OSError):
+            est = _estado_inicial()
+            ESTADO_FILE.write_text(json.dumps(est, indent=2, ensure_ascii=False), encoding="utf-8")
+            return est
+
+
+def guardar_estado(estado: dict[str, Any]) -> None:
+    ESTADO_DIR.mkdir(parents=True, exist_ok=True)
+    estado["ultima_actualizacion"] = datetime.now().strftime("%H:%M:%S")
+    with FILE_LOCK:
+        tmp = ESTADO_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(estado, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(ESTADO_FILE)
+
+
+def _jugada_default(op: Operador, turno: int) -> dict[str, Any]:
+    entradas = []
+    for h in HORARIOS_LISTA:
+        for d_idx, _ in enumerate(DIAS_LISTA):
+            if (h.value, d_idx) in BLOQUEADAS:
+                continue
+            entradas.append({
+                "horario": h.value,
+                "slot": SlotTarifario.UNICO.value,
+                "dia_idx": d_idx,
+                "precio": 75,
+                "au": 120,
+            })
+    return {"operador": op.value, "turno": turno, "precio_asiento": 8.0, "entradas": entradas}
+
+
+def obtener_ultima_jugada_operador(estado: dict[str, Any], op: Operador) -> dict[str, Any]:
+    op_code = op.value
+    pend = estado.get("jugadas_pendientes", {}).get(op_code)
+    if isinstance(pend, dict) and pend.get("entradas"):
+        return pend
+
+    historial = estado.get("historial", [])
+    for item in reversed(historial):
+        jp = item.get("jugadas_por_operador", {}).get(op_code)
+        if isinstance(jp, dict) and jp.get("entradas"):
+            return jp
+
+    return _jugada_default(op, estado.get("turno_actual", 1))
+
+
+def calcular_metricas_turno_operador(jugada_op: dict[str, Any], asientos_turno: int, ingresos_turno: float, slots_activos: int) -> dict[str, float]:
+    entradas = jugada_op.get("entradas", [])
+    precios = [int(e["precio"]) for e in entradas] if entradas else [0]
+    precio_medio_ofertado = round(sum(precios) / max(1, len(precios)), 2)
+    precio_medio_realizado = round(ingresos_turno / asientos_turno, 2) if asientos_turno > 0 else float(precio_medio_ofertado)
+    capacidad_turno = max(1, slots_activos * CAPACIDAD_MAXIMA)
+    ocupacion_pct = round((asientos_turno / capacidad_turno) * 100.0, 2)
+    return {
+        "precio_medio_ofertado": precio_medio_ofertado,
+        "precio_medio_realizado": precio_medio_realizado,
+        "ocupacion_pct": ocupacion_pct,
+    }
+
+
+def ejecutar_turno_actual(estado: dict[str, Any], forzar_ia_faltantes: bool = False) -> tuple[bool, str]:
+    if estado.get("finalizada"):
+        return False, "La partida ya está finalizada."
+
+    turno_actual = int(estado.get("turno_actual", 1))
+    total_turnos = int(estado.get("total_turnos", 10))
+    demanda_base = float(estado.get("demanda_base", DEMANDA_BASE_DEFAULT))
+    historial = list(estado.get("historial", []))
+    pendientes = dict(estado.get("jugadas_pendientes", {}))
+    ia_ops = dict(estado.get("ia_operadores", {}))
+
+    ocup_prev, rev_tiq_prev, rev_act_prev = obtener_estado_acumulado_previo(historial)
+    random.seed(42 + turno_actual)
+
+    jugadas_turno: dict[Operador, dict[str, Any]] = {}
+    faltantes: list[str] = []
+
+    for op in OPERADORES_ORDEN:
+        op_code = op.value
+        if ia_ops.get(op_code, False):
+            jugadas_turno[op] = generar_jugada_ia(op, turno_actual, ocup_prev_op=ocup_prev.get(op_code))
+        elif op_code in pendientes:
+            jugadas_turno[op] = sanear_jugada_humana(pendientes[op_code])
+        elif forzar_ia_faltantes:
+            jugadas_turno[op] = generar_jugada_ia(op, turno_actual, ocup_prev_op=ocup_prev.get(op_code))
+        else:
+            faltantes.append(op_code)
+
+    if faltantes:
+        return False, f"Faltan jugadas por enviar de: {', '.join(faltantes)}."
+
+    sim_estado = simular_turno(
+        jugadas_turno,
+        turno_actual,
+        ocup_prev,
+        total_turnos=total_turnos,
+        demanda_base=demanda_base,
+    )
+    celdas_detalle = extraer_celdas_detalle(sim_estado)
+    precios_comp_t1 = construir_precios_competencia_t1(sim_estado)
+
+    tablas_por_op = {
+        op.value: construir_tablas_operador(
+            sim_estado,
+            op,
+            ocup_prev[op.value],
+            rev_tiq_prev[op.value],
+            rev_act_prev[op.value],
+        )
+        for op in OPERADORES_ORDEN
+    }
+
+    calc = CalculadorCostesYBeneficio(capacidad_vuelo=CAPACIDAD_MAXIMA, coste_por_asiento_disponible=True)
+    cierre_turno = calc.evaluar_partida_completa([RegistroSimple(sim_estado)], {})
+
+    slots_operados = {
+        op.value: sum(
+            1
+            for d in DIAS_LISTA
+            for h in HORARIOS_LISTA
+            if sim_estado.jugada_actual.get(op, {})
+            .get(SlotTarifario.UNICO, {})
+            .get(d, {})
+            .get(h, CeldaJugada(disponible=False))
+            .disponible
+        )
+        for op in OPERADORES_ORDEN
+    }
+
+    operadores_reg: dict[str, dict[str, Any]] = {}
+    for op in OPERADORES_ORDEN:
+        op_code = op.value
+        det = cierre_turno.detalle_por_operador[op]
+        asientos_t = int(det.asientos_totales)
+        ingresos_t = round(float(det.rev_actual_total), 2)
+        costes_t = round(float(det.coste_total), 2)
+        beneficio_t = round(ingresos_t - costes_t, 2)
+
+        asientos_acum_prev = sum(int(h["operadores"][op_code]["asientos"]) for h in historial)
+        ingresos_acum_prev = sum(float(h["operadores"][op_code]["ingresos"]) for h in historial)
+        asientos_acum = asientos_acum_prev + asientos_t
+        ingresos_acum = round(ingresos_acum_prev + ingresos_t, 2)
+
+        n_slots = slots_operados[op_code]
+        cap_vuelos = max(1, n_slots * CAPACIDAD_MAXIMA)
+        ocup_acum_pct = min(100.0, round((asientos_acum / cap_vuelos) * 100.0, 2))
+
+        metricas = calcular_metricas_turno_operador(jugadas_turno[op], asientos_t, ingresos_t, n_slots)
+        metricas["ocupacion_pct"] = min(100.0, metricas["ocupacion_pct"])
+        
+        operadores_reg[op_code] = {
+            "asientos": asientos_t,
+            "ingresos": ingresos_t,
+            "costes": costes_t,
+            "beneficio": beneficio_t,
+            "asientos_acum": asientos_acum,
+            "ingresos_acum": ingresos_acum,
+            "ocupacion_turno_pct": metricas["ocupacion_pct"],
+            "ocupacion_acum_pct": ocup_acum_pct,
+            "precio_medio_ofertado": metricas["precio_medio_ofertado"],
+            "precio_medio_realizado": metricas["precio_medio_realizado"],
+            "precio_asiento": float(jugadas_turno[op].get("precio_asiento", 0.0)),
+        }
+
+    registro_turno = {
+        "turno": turno_actual,
+        "slots_operados": slots_operados,
+        "operadores": operadores_reg,
+        "jugadas_por_operador": {op.value: jugadas_turno[op] for op in OPERADORES_ORDEN},
+        "celdas_detalle": celdas_detalle,
+        "tablas_por_operador": tablas_por_op,
+        "precios_competencia_t1": precios_comp_t1,
+    }
+
+    historial.append(registro_turno)
+    estado["historial"] = historial
+    estado["jugadas_pendientes"] = {}
+
+    if turno_actual >= total_turnos:
+        estado["finalizada"] = True
+    else:
+        estado["turno_actual"] = turno_actual + 1
+
+    guardar_estado(estado)
+    return True, f"Turno {turno_actual} ejecutado correctamente."
+
+
+def construir_dataframes_evolucion(historial: list[dict[str, Any]]) -> dict[str, pd.DataFrame]:
+    filas = []
+    for item in historial:
+        t_num = int(item["turno"])
+        for op in OPERADORES_ORDEN:
+            op_code = op.value
+            d = item["operadores"][op_code]
+            filas.append({
+                "Turno": t_num,
+                "Compañía": op_code,
+                "Precio Medio Ofertado (€)": float(d.get("precio_medio_ofertado", 0.0)),
+                "Ingreso Medio Realizado (€)": float(d.get("precio_medio_realizado", 0.0)),
+                "Asientos Capturados (Turno)": int(d.get("asientos", 0)),
+                "Asientos Acumulados": int(d.get("asientos_acum", 0)),
+                "Ingreso Turno (€)": float(d.get("ingresos", 0.0)),
+                "Ingreso Total Acumulado (€)": float(d.get("ingresos_acum", 0.0)),
+                "Ocupación Turno (%)": float(d.get("ocupacion_turno_pct", 0.0)),
+                "Ocupación Acumulada (%)": float(d.get("ocupacion_acum_pct", 0.0)),
+                "Costes Acumulados (€)": round(
+                    sum(float(h["operadores"][op_code]["costes"]) for h in historial if int(h["turno"]) <= t_num),
+                    2,
+                ),
+                "Beneficio Acumulado (€)": round(
+                    sum(float(h["operadores"][op_code]["beneficio"]) for h in historial if int(h["turno"]) <= t_num),
+                    2,
+                ),
+            })
+
+    df = pd.DataFrame(filas)
+    if df.empty:
+        return {}
+
+    return {
+        "completo": df,
+        "precios_medios": df.pivot(index="Turno", columns="Compañía", values="Precio Medio Ofertado (€)"),
+        "asientos_turno": df.pivot(index="Turno", columns="Compañía", values="Asientos Capturados (Turno)"),
+        "asientos_acum": df.pivot(index="Turno", columns="Compañía", values="Asientos Acumulados"),
+        "ingresos_acum": df.pivot(index="Turno", columns="Compañía", values="Ingreso Total Acumulado (€)"),
+        "ocupacion_acum": df.pivot(index="Turno", columns="Compañía", values="Ocupación Acumulada (%)"),
+    }
+
+
+def render_resumen_evolucion(estado: dict[str, Any], mostrar_finanzas: bool = True) -> None:
+    historial = estado.get("historial", [])
+    if not historial:
+        st.info("Aún no hay turnos ejecutados para mostrar evolución.")
+        return
+
+    dfs = construir_dataframes_evolucion(historial)
+    df_full = dfs["completo"]
+    ultimo_turno = int(historial[-1]["turno"])
+    df_ultimo = df_full[df_full["Turno"] == ultimo_turno].copy()
+
+    st.subheader(f"Resumen y Evolución de la Partida (hasta Turno {ultimo_turno} de {estado.get('total_turnos', 10)})")
+
+    if mostrar_finanzas:
+        calc = CalculadorCostesYBeneficio(capacidad_vuelo=CAPACIDAD_MAXIMA, coste_por_asiento_disponible=True)
+        cierre = calc.evaluar_partida_completa(reconstruir_snapshots(historial), {})
+
+        c1, c2 = st.columns(2)
+        with c1:
+            st.success(f"Líder en Ingresos Totales: **{cierre.ganador_rev_actual.value}** ({fmt_eur(cierre.max_rev_actual_total)})")
+        with c2:
+            st.success(f"Líder en Beneficio Neto: **{cierre.ganador_beneficio.value}** ({fmt_eur(cierre.max_beneficio_neto)})")
+
+        filas_res = []
+        for op in OPERADORES_ORDEN:
+            op_code = op.value
+            det = cierre.detalle_por_operador[op]
+            ult = df_ultimo[df_ultimo["Compañía"] == op_code].iloc[0]
+            filas_res.append({
+                "Compañía": op_code,
+                "Precio Medio Ofertado": fmt_eur(df_full[df_full["Compañía"] == op_code]["Precio Medio Ofertado (€)"].mean()),
+                "Asientos Capturados": int(det.asientos_totales),
+                "Ocupación Acumulada": f"{ult['Ocupación Acumulada (%)']:.2f} %",
+                "Ingreso Total": fmt_eur(det.rev_actual_total),
+                "Costes Totales": fmt_eur(det.coste_total),
+                "Beneficio Neto": fmt_eur(det.beneficio_neto),
+            })
+        st.dataframe(pd.DataFrame(filas_res), use_container_width=True, hide_index=True)
+
+    col_a, col_b = st.columns(2)
+    with col_a:
+        st.markdown("**Evolución de Precios Medios Ofertados (€)**")
+        st.line_chart(dfs["precios_medios"], use_container_width=True)
+        st.dataframe(dfs["precios_medios"].style.format("{:.2f} €"), use_container_width=True)
+
+        st.markdown("**Evolución de Ingreso Total Acumulado (€)**")
+        st.line_chart(dfs["ingresos_acum"], use_container_width=True)
+        st.dataframe(dfs["ingresos_acum"].style.format("{:,.2f} €"), use_container_width=True)
+
+    with col_b:
+        st.markdown("**Evolución de Asientos Capturados por Turno (Pick Up)**")
+        st.bar_chart(dfs["asientos_turno"], use_container_width=True)
+        st.dataframe(dfs["asientos_turno"].style.format("{:d}"), use_container_width=True)
+
+        st.markdown("**Evolución de Ocupación Acumulada (%)**")
+        st.line_chart(dfs["ocupacion_acum"], use_container_width=True)
+        st.dataframe(dfs["ocupacion_acum"].style.format("{:.2f} %"), use_container_width=True)
+
+    with st.expander("Ver tabla completa turno a turno por compañía"):
+        cols_ver = [
+            "Turno",
+            "Compañía",
+            "Precio Medio Ofertado (€)",
+            "Ingreso Medio Realizado (€)",
+            "Asientos Capturados (Turno)",
+            "Asientos Acumulados",
+            "Ingreso Turno (€)",
+            "Ingreso Total Acumulado (€)",
+            "Ocupación Turno (%)",
+            "Ocupación Acumulada (%)",
+        ]
+        if mostrar_finanzas:
+            cols_ver += ["Costes Acumulados (€)", "Beneficio Acumulado (€)"]
+        st.dataframe(df_full[cols_ver], use_container_width=True, hide_index=True)
+
+
+def render_vista_gamemaster(estado: dict[str, Any]) -> None:
+    st.markdown("## Panel del Game Master (Ejecutor)")
+
+    with st.expander("Configuración de sala, PINs y operadores IA", expanded=not bool(estado.get("historial"))):
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            nuevo_total = st.number_input("Total de turnos", min_value=1, max_value=30, value=int(estado.get("total_turnos", 10)), step=1)
+        with c2:
+            nueva_demanda = st.number_input("Demanda base por celda", min_value=200.0, max_value=20000.0, value=float(estado.get("demanda_base", DEMANDA_BASE_DEFAULT)), step=100.0)
+        with c3:
+            nueva_gm_pin = st.text_input("Clave Game Master", value=str(estado.get("gm_pin", "admin123")))
+
+        st.markdown("**PINs por compañía y control IA:**")
+        cols_op = st.columns(4)
+        nuevos_pins = dict(estado.get("pins", {}))
+        nuevas_ias = dict(estado.get("ia_operadores", {}))
+        for idx, op in enumerate(OPERADORES_ORDEN):
+            op_c = op.value
+            with cols_op[idx]:
+                st.markdown(
+                    f"<div style='background:{COLORES_OPERADOR[op_c]};color:{TEXTO_SOBRE_COLOR[op_c]};padding:4px 10px;border-radius:6px;font-weight:700;text-align:center;'>{op_c}</div>",
+                    unsafe_allow_html=True,
+                )
+                nuevos_pins[op_c] = st.text_input(f"PIN {op_c}", value=str(nuevos_pins.get(op_c, "")), key=f"gm_pin_{op_c}")
+                nuevas_ias[op_c] = st.checkbox(f"Controlado por IA ({op_c})", value=bool(nuevas_ias.get(op_c, False)), key=f"gm_ia_{op_c}")
+
+        b_save, b_reset = st.columns(2)
+        with b_save:
+            if st.button("Guardar configuración de sala", use_container_width=True):
+                estado["total_turnos"] = int(nuevo_total)
+                estado["demanda_base"] = float(nueva_demanda)
+                estado["gm_pin"] = nueva_gm_pin.strip() or "admin123"
+                estado["pins"] = nuevos_pins
+                estado["ia_operadores"] = nuevas_ias
+                guardar_estado(estado)
+                st.success("Configuración guardada.")
+                st.rerun()
+        with b_reset:
+            if st.button("Reiniciar partida desde Turno 1", type="secondary", use_container_width=True):
+                nuevo_est = _estado_inicial()
+                nuevo_est["total_turnos"] = int(nuevo_total)
+                nuevo_est["demanda_base"] = float(nueva_demanda)
+                nuevo_est["gm_pin"] = nueva_gm_pin.strip() or "admin123"
+                nuevo_est["pins"] = nuevos_pins
+                nuevo_est["ia_operadores"] = nuevas_ias
+                guardar_estado(nuevo_est)
+                st.warning("Partida reiniciada al Turno 1.")
+                st.rerun()
+
+    turno_act = int(estado.get("turno_actual", 1))
+    total_t = int(estado.get("total_turnos", 10))
+    pendientes = estado.get("jugadas_pendientes", {})
+    ia_ops = estado.get("ia_operadores", {})
+
+    if not estado.get("finalizada"):
+        st.markdown(f"### Estado de recepción — Turno {turno_act} de {total_t}")
+        cols_st = st.columns(4)
+        listos = 0
+        for idx, op in enumerate(OPERADORES_ORDEN):
+            op_c = op.value
+            es_ia = bool(ia_ops.get(op_c, False))
+            enviado = op_c in pendientes
+            if es_ia or enviado:
+                listos += 1
+            with cols_st[idx]:
+                st.markdown(
+                    f"<div style='background:{COLORES_OPERADOR[op_c]};color:{TEXTO_SOBRE_COLOR[op_c]};padding:6px 10px;border-radius:6px;font-weight:800;text-align:center;'>{op_c}</div>",
+                    unsafe_allow_html=True,
+                )
+                if es_ia:
+                    st.info("Automático (IA)")
+                elif enviado:
+                    hora = pendientes[op_c].get("enviado_en", "Recibido")
+                    st.success(f"Enviado ({hora})")
+                    if st.button(f"Desbloquear {op_c}", key=f"unlock_{op_c}", use_container_width=True):
+                        del estado["jugadas_pendientes"][op_c]
+                        guardar_estado(estado)
+                        st.rerun()
+                else:
+                    st.warning("Pendiente de envío")
+
+        col_exec1, col_exec2, col_exec3 = st.columns([2, 2, 1])
+        with col_exec1:
+            forzar_ia = st.checkbox("Completar operadores pendientes con IA si faltan", value=False)
+        with col_exec2:
+            if st.button(f"Ejecutar Turno {turno_act}", type="primary", use_container_width=True):
+                ok, msg = ejecutar_turno_actual(estado, forzar_ia_faltantes=forzar_ia)
+                if ok:
+                    st.success(msg)
+                    time.sleep(0.4)
+                    st.rerun()
+                else:
+                    st.error(msg)
+        with col_exec3:
+            if st.button("Refrescar", use_container_width=True):
+                st.rerun()
+
+    st.divider()
+    render_resumen_evolucion(estado, mostrar_finanzas=True)
+
+
+def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
+    op_code = op.value
+    color_op = COLORES_OPERADOR[op_code]
+    color_txt = TEXTO_SOBRE_COLOR[op_code]
+    fondo_op = FONDO_CELDA_OPERADOR[op_code]
+    borde_op = BORDE_CELDA_OPERADOR[op_code]
+
+    turno_act = int(estado.get("turno_actual", 1))
+    total_t = int(estado.get("total_turnos", 10))
+    finalizada = bool(estado.get("finalizada", False))
+    historial = estado.get("historial", [])
+
+    st.markdown(
+        f"""
+        <div style="border-bottom:3px solid {color_op};padding-bottom:10px;margin-bottom:14px;display:flex;align-items:center;gap:12px;">
+          <span style="background:{color_op};color:{color_txt};font-weight:800;padding:5px 14px;border-radius:999px;font-size:15px;">{op_code}</span>
+          <span style="font-size:22px;font-weight:700;">{"Partida Finalizada (" + str(total_t) + " Turnos)" if finalizada else f"Turno {turno_act} de {total_t}"}</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if finalizada:
+        st.success("El Game Master ha cerrado todos los turnos. Aquí tienes el resumen final y la evolución completa de todas las compañías:")
+        render_resumen_evolucion(estado, mostrar_finanzas=True)
+        return
+
+    ya_enviada = op_code in estado.get("jugadas_pendientes", {})
+    jugada_base = obtener_ultima_jugada_operador(estado, op)
+
+    if ya_enviada:
+        st.info(
+            f"Tu jugada para el **Turno {turno_act}** ya ha sido enviada al Game Master. "
+            "Cuando el Game Master ejecute el turno, pulsa **Actualizar estado** para pasar al siguiente."
+        )
+        if st.button("Actualizar estado", type="primary"):
+            st.rerun()
+    else:
+        st.markdown(
+            f"""
+            <div style="background:{fondo_op};border-left:4px solid {color_op};border:1px solid {borde_op};padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:13px;">
+              <b>Instrucciones Turno {turno_act}:</b> Ajusta tus <b>Precios</b> (enteros ≥ 0 €), tu límite <b>AU</b> (1–{CAPACIDAD_MAXIMA}) y el <b>Precio de asiento</b> (0,00 € – 15,00 €). Las casillas sombreadas no operan.
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        with st.expander("Aplicar precio único y AU único a todas las casillas activas"):
+            cu1, cu2, cu3 = st.columns([1, 1, 1])
+            with cu1:
+                p_unico = st.number_input("Precio único (€)", min_value=0, step=1, value=75, key=f"pu_{op_code}_{turno_act}")
+            with cu2:
+                au_unico = st.number_input(f"AU único (1–{CAPACIDAD_MAXIMA})", min_value=1, max_value=CAPACIDAD_MAXIMA, step=1, value=120, key=f"auu_{op_code}_{turno_act}")
+            with cu3:
+                st.write("")
+                st.write("")
+                if st.button("Rellenar matriz", key=f"fill_{op_code}_{turno_act}", use_container_width=True):
+                    for h in HORARIOS_LISTA:
+                        for d_idx, _ in enumerate(DIAS_LISTA):
+                            if (h.value, d_idx) not in BLOQUEADAS:
+                                st.session_state[f"p_{op_code}_{turno_act}_{h.value}_{d_idx}"] = int(p_unico)
+                                st.session_state[f"au_{op_code}_{turno_act}_{h.value}_{d_idx}"] = int(au_unico)
+                    st.rerun()
+
+        valores_prev: dict[tuple[str, int], tuple[int, int]] = {}
+        for ent in jugada_base.get("entradas", []):
+            valores_prev[(str(ent["horario"]), int(ent["dia_idx"]))] = (
+                max(0, int(round(float(ent["precio"])))),
+                min(CAPACIDAD_MAXIMA, max(1, int(ent["au"]))),
+            )
+
+        with st.form(key=f"form_jugada_{op_code}_{turno_act}"):
+            seat_val = st.number_input(
+                "Precio asiento (€, máx. 15,00 €)",
+                min_value=0.0,
+                max_value=15.0,
+                step=0.5,
+                value=float(min(15.0, max(0.0, float(jugada_base.get("precio_asiento", 8.0))))),
+            )
+
+            hdr_cols = st.columns([1.1] + [1.0] * 7)
+            hdr_cols[0].markdown(
+                f"<div style='background:{color_op};color:{color_txt};padding:6px;border-radius:4px;font-weight:700;text-align:center;'>Franja</div>",
+                unsafe_allow_html=True,
+            )
+            for idx, d in enumerate(DIAS_LISTA):
+                hdr_cols[idx + 1].markdown(
+                    f"<div style='background:{color_op};color:{color_txt};padding:6px;border-radius:4px;font-weight:700;text-align:center;'>{d.value}</div>",
+                    unsafe_allow_html=True,
+                )
+
+            entradas_form = []
+            for h in HORARIOS_LISTA:
+                h_val = h.value
+                row_cols = st.columns([1.1] + [1.0] * 7)
+                row_cols[0].markdown(
+                    f"<div style='background:{color_op};color:{color_txt};padding:18px 6px;border-radius:4px;font-weight:700;text-align:center;margin-top:4px;'>{h_val}</div>",
+                    unsafe_allow_html=True,
+                )
+                for d_idx, _ in enumerate(DIAS_LISTA):
+                    with row_cols[d_idx + 1]:
+                        if (h_val, d_idx) in BLOQUEADAS:
+                            st.markdown(
+                                "<div style='background:#cbd5e1;height:68px;border-radius:4px;margin-top:4px;' title='Franja no disponible'></div>",
+                                unsafe_allow_html=True,
+                            )
+                        else:
+                            p_def, au_def = valores_prev.get((h_val, d_idx), (75, 120))
+                            p_in = st.number_input(
+                                "€",
+                                min_value=0,
+                                step=1,
+                                value=int(p_def),
+                                key=f"p_{op_code}_{turno_act}_{h_val}_{d_idx}",
+                                label_visibility="collapsed",
+                            )
+                            au_in = st.number_input(
+                                "AU",
+                                min_value=1,
+                                max_value=CAPACIDAD_MAXIMA,
+                                step=1,
+                                value=int(au_def),
+                                key=f"au_{op_code}_{turno_act}_{h_val}_{d_idx}",
+                                label_visibility="collapsed",
+                            )
+                            entradas_form.append({
+                                "horario": h_val,
+                                "slot": SlotTarifario.UNICO.value,
+                                "dia_idx": d_idx,
+                                "precio": int(p_in),
+                                "au": int(au_in),
+                            })
+
+            enviado_btn = st.form_submit_button(f"Enviar jugada Turno {turno_act}", type="primary", use_container_width=True)
+            if enviado_btn:
+                jugada_clean = sanear_jugada_humana({
+                    "operador": op_code,
+                    "turno": turno_act,
+                    "precio_asiento": float(seat_val),
+                    "entradas": entradas_form,
+                })
+                jugada_clean["enviado_en"] = datetime.now().strftime("%H:%M:%S")
+                estado_fresco = cargar_estado()
+                if int(estado_fresco.get("turno_actual", 1)) != turno_act or estado_fresco.get("finalizada"):
+                    st.warning("El turno ya cambió en el servidor. Recargando...")
+                    st.rerun()
+                estado_fresco.setdefault("jugadas_pendientes", {})[op_code] = jugada_clean
+                guardar_estado(estado_fresco)
+                st.success(f"Jugada del Turno {turno_act} enviada correctamente.")
+                time.sleep(0.3)
+                st.rerun()
+
+    if historial:
+        ultimo_reg = historial[-1]
+        prev_t = int(ultimo_reg["turno"])
+        datos_op = ultimo_reg["operadores"][op_code]
+        tablas_op = ultimo_reg["tablas_por_operador"][op_code]
+        precios_comp = ultimo_reg["precios_competencia_t1"]
+
+        st.divider()
+        st.subheader(f"Situación y Precios de Competencia en T-1 (Cierre Turno {prev_t})")
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Tus asientos (T-1)", datos_op["asientos"])
+        k2.metric("Tus ingresos (T-1)", fmt_eur(datos_op["ingresos"]))
+        k3.metric("Ocupación acumulada", datos_op["asientos_acum"])
+        k4.metric("Ingresos acumulados", fmt_eur(datos_op["ingresos_acum"]))
+
+        col_izq, col_der = st.columns(2)
+        with col_izq:
+            st.markdown("**Precios de competencia (T-1)**")
+            html_comp = """
+            <style>
+              table.matriz-3x7 { border-collapse: collapse; width: 100%; font-size: 12px; margin-bottom: 12px; }
+              table.matriz-3x7 th, table.matriz-3x7 td { border: 1px solid #cbd5e1; padding: 5px; text-align: center; }
+              td.celda-bloqueada { background: #cbd5e1 !important; }
+              .comp-badge { display: inline-block; font-weight: 700; font-size: 12px; padding: 3px 10px; border-radius: 4px 4px 0 0; }
+            </style>
+            """
+            for code in ["FR", "UX", "VY", "U2"]:
+                if code in precios_comp:
+                    html_comp += _render_bloque_competidor_t1(code, precios_comp[code], BLOQUEADAS, COLORES_OPERADOR[code])
+            st.markdown(html_comp, unsafe_allow_html=True)
+
+        with col_der:
+            st.markdown("**Tu operativa y seguimiento (T-1)**")
+            html_ops = """
+            <style>
+              table.matriz-3x7 { border-collapse: collapse; width: 100%; font-size: 12px; margin-bottom: 12px; }
+              table.matriz-3x7 th, table.matriz-3x7 td { border: 1px solid #cbd5e1; padding: 5px; text-align: center; }
+              td.celda-bloqueada { background: #cbd5e1 !important; }
+            </style>
+            """
+            for titulo_m, clave_m in [
+                ("Precios (T-1)", "precios"),
+                ("AU (T-1)", "au"),
+                ("Pick Up (T-1)", "pickup"),
+                ("Ocup T-1", "ocupacion"),
+                ("IM T-1", "im_actual"),
+                ("Rev tiquet T-1", "rev_tiquet"),
+                ("Rev Total T-1", "rev_actual"),
+            ]:
+                html_ops += _render_matriz_3x7(
+                    titulo_m,
+                    tablas_op[clave_m],
+                    BLOQUEADAS,
+                    color_cabecera=color_op,
+                    color_etiqueta=color_op,
+                    color_texto=color_txt,
+                    fondo_celda=fondo_op,
+                )
+            st.markdown(html_ops, unsafe_allow_html=True)
+
+
+def main() -> None:
+    st.set_page_config(page_title="RevMan Multijugador", layout="wide")
+    estado = cargar_estado()
+
+    with st.sidebar:
+        st.title("RevMan Multijugador")
+        st.caption(f"Turno actual: {estado.get('turno_actual', 1)} / {estado.get('total_turnos', 10)} | Sync: {estado.get('ultima_actualizacion', '')}")
+        rol_elegido = st.selectbox(
+            "Selecciona tu rol",
+            ["Game Master (Ejecutor)", "UX", "FR", "U2", "VY"],
+        )
+        pin_ingresado = st.text_input("PIN de acceso", type="password")
+        if st.button("Actualizar vista", use_container_width=True):
+            st.rerun()
+
+    if rol_elegido == "Game Master (Ejecutor)":
+        if pin_ingresado != str(estado.get("gm_pin", "admin123")):
+            st.warning("Introduce la clave del Game Master en la barra lateral (por defecto: `admin123`).")
+            return
+        render_vista_gamemaster(estado)
+    else:
+        op = Operador(rol_elegido)
+        pin_esperado = str(estado.get("pins", {}).get(op.value, ""))
+        if pin_ingresado != pin_esperado:
+            st.warning(f"Introduce el PIN de **{op.value}** en la barra lateral para acceder a tu tablero.")
+            return
+        render_vista_jugador(estado, op)
+
+
+if __name__ == "__main__":
+    main()
