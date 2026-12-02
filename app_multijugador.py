@@ -629,50 +629,80 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                 value=float(min(15.0, max(0.0, float(jugada_base.get("precio_asiento", 8.0))))),
             )
 
-            hdr_cols = st.columns([1.1] + [1.0] * 7)
+            hdr_cols = st.columns([1.25] + [1.0] * 7)
             hdr_cols[0].markdown(
-                f"<div style='background:{color_op};color:{color_txt};padding:6px;border-radius:4px;font-weight:700;text-align:center;'>Franja</div>",
+                f"<div style='background:{color_op};color:{color_txt};padding:8px 6px;border-radius:6px;font-weight:800;text-align:center;'>Franja / Dato</div>",
                 unsafe_allow_html=True,
             )
             for idx, d in enumerate(DIAS_LISTA):
                 hdr_cols[idx + 1].markdown(
-                    f"<div style='background:{color_op};color:{color_txt};padding:6px;border-radius:4px;font-weight:700;text-align:center;'>{d.value}</div>",
+                    f"<div style='background:{color_op};color:{color_txt};padding:8px 6px;border-radius:6px;font-weight:800;text-align:center;'>{d.value}</div>",
                     unsafe_allow_html=True,
                 )
 
             entradas_form = []
             for h in HORARIOS_LISTA:
                 h_val = h.value
-                row_cols = st.columns([1.1] + [1.0] * 7)
+                row_cols = st.columns([1.25] + [1.0] * 7)
                 row_cols[0].markdown(
-                    f"<div style='background:{color_op};color:{color_txt};padding:18px 6px;border-radius:4px;font-weight:700;text-align:center;margin-top:4px;'>{h_val}</div>",
+                    f"""
+                    <div style="
+                        background:{color_op};
+                        color:{color_txt};
+                        height:132px;
+                        border-radius:8px;
+                        padding:8px 6px;
+                        margin-top:4px;
+                        display:flex;
+                        flex-direction:column;
+                        justify-content:space-between;
+                        align-items:center;
+                        text-align:center;
+                        box-sizing:border-box;
+                    ">
+                      <span style="font-size:11px;opacity:0.9;font-weight:600;">▲ Precio (€)</span>
+                      <span style="font-size:15px;font-weight:800;text-transform:capitalize;">{h_val}</span>
+                      <span style="font-size:11px;opacity:0.9;font-weight:600;">▼ Asientos (AU)</span>
+                    </div>
+                    """,
                     unsafe_allow_html=True,
                 )
                 for d_idx, _ in enumerate(DIAS_LISTA):
                     with row_cols[d_idx + 1]:
                         if (h_val, d_idx) in BLOQUEADAS:
                             st.markdown(
-                                "<div style='background:#cbd5e1;height:68px;border-radius:4px;margin-top:4px;' title='Franja no disponible'></div>",
+                                """
+                                <div style="
+                                    background:#cbd5e1;
+                                    color:#475569;
+                                    height:132px;
+                                    border-radius:8px;
+                                    margin-top:4px;
+                                    display:flex;
+                                    align-items:center;
+                                    justify-content:center;
+                                    font-size:11px;
+                                    font-weight:700;
+                                ">No opera</div>
+                                """,
                                 unsafe_allow_html=True,
                             )
                         else:
                             p_def, au_def = valores_prev.get((h_val, d_idx), (75, 120))
                             p_in = st.number_input(
-                                "€",
+                                "Precio (€)",
                                 min_value=0,
                                 step=1,
                                 value=int(p_def),
                                 key=f"p_{op_code}_{turno_act}_{h_val}_{d_idx}",
-                                label_visibility="collapsed",
                             )
                             au_in = st.number_input(
-                                "AU",
+                                "Asientos (AU)",
                                 min_value=1,
                                 max_value=CAPACIDAD_MAXIMA,
                                 step=1,
                                 value=int(au_def),
                                 key=f"au_{op_code}_{turno_act}_{h_val}_{d_idx}",
-                                label_visibility="collapsed",
                             )
                             entradas_form.append({
                                 "horario": h_val,
@@ -700,7 +730,6 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                 st.success(f"Jugada del Turno {turno_act} enviada correctamente.")
                 time.sleep(0.3)
                 st.rerun()
-
     if historial:
         ultimo_reg = historial[-1]
         prev_t = int(ultimo_reg["turno"])
