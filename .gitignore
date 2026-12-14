@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+# Estado de la sala: contiene los PINs y el historial de la partida
+salida_multijugador/
+salida_local/
+.streamlit/secrets.toml
