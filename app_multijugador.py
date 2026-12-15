@@ -30,7 +30,7 @@ from run_game import (
     sanear_jugada_humana,
     simular_turno,
 )
-from ui.themes import PERFIL_TEXTO, cabecera_html, css_tema
+from ui.themes import COLOR_GRAFICO, PERFIL_TEXTO, TEMAS, cabecera_html, chip_html, css_tema
 from ui.local_html_turn_ui import (
     BORDE_CELDA_OPERADOR,
     COLORES_OPERADOR,
@@ -378,6 +378,35 @@ def construir_dataframes_evolucion(historial: list[dict[str, Any]]) -> dict[str,
     }
 
 
+def _colores_columnas(df: pd.DataFrame) -> list[str]:
+    return [COLOR_GRAFICO.get(str(c), "#888888") for c in df.columns]
+
+
+def _estilo_columnas_operador(df: pd.DataFrame, formato: str):
+    """Tabla con cada columna (compañía) teñida con su color corporativo."""
+    def tinte(col: pd.Series) -> list[str]:
+        t = TEMAS.get(str(col.name))
+        if not t:
+            return [""] * len(col)
+        return [f"background-color:{t.fondo_suave};color:#1f2937;border-left:3px solid {t.primario}"] * len(col)
+    return df.style.format(formato).apply(tinte, axis=0)
+
+
+def _estilo_celda_compania(df: pd.DataFrame, columna: str = "Compañía"):
+    """Resalta la columna con el código de compañía con su color de marca."""
+    def pintar(v: Any) -> str:
+        t = TEMAS.get(str(v))
+        return f"background-color:{t.primario};color:{t.texto_sobre_primario};font-weight:800" if t else ""
+    return df.style.map(pintar, subset=[columna])
+
+
+def _lider_html(titulo: str, op_code: str, valor: str) -> str:
+    return (
+        f"<div style='margin:2px 0 8px 0;font-size:13px;opacity:.8'>{titulo}</div>"
+        + chip_html(op_code, valor, 28)
+    )
+
+
 def render_resumen_evolucion(estado: dict[str, Any], mostrar_finanzas: bool = True) -> None:
     historial = estado.get("historial", [])
     if not historial:
@@ -396,9 +425,9 @@ def render_resumen_evolucion(estado: dict[str, Any], mostrar_finanzas: bool = Tr
 
         c1, c2 = st.columns(2)
         with c1:
-            st.success(f"Líder en Ingresos Totales: **{cierre.ganador_rev_actual.value}** ({fmt_eur(cierre.max_rev_actual_total)})")
+            st.markdown(_lider_html("Líder en ingresos totales", cierre.ganador_rev_actual.value, fmt_eur(cierre.max_rev_actual_total)), unsafe_allow_html=True)
         with c2:
-            st.success(f"Líder en Beneficio Neto: **{cierre.ganador_beneficio.value}** ({fmt_eur(cierre.max_beneficio_neto)})")
+            st.markdown(_lider_html("Líder en beneficio neto", cierre.ganador_beneficio.value, fmt_eur(cierre.max_beneficio_neto)), unsafe_allow_html=True)
 
         filas_res = []
         for op in OPERADORES_ORDEN:
@@ -414,26 +443,26 @@ def render_resumen_evolucion(estado: dict[str, Any], mostrar_finanzas: bool = Tr
                 "Costes Totales": fmt_eur(det.coste_total),
                 "Beneficio Neto": fmt_eur(det.beneficio_neto),
             })
-        st.dataframe(pd.DataFrame(filas_res), width="stretch", hide_index=True)
+        st.dataframe(_estilo_celda_compania(pd.DataFrame(filas_res)), width="stretch", hide_index=True)
 
     col_a, col_b = st.columns(2)
     with col_a:
         st.markdown("**Evolución de Precios Medios Ofertados (€)**")
-        st.line_chart(dfs["precios_medios"], width="stretch")
-        st.dataframe(dfs["precios_medios"].style.format("{:.2f} €"), width="stretch")
+        st.line_chart(dfs["precios_medios"], color=_colores_columnas(dfs["precios_medios"]), width="stretch")
+        st.dataframe(_estilo_columnas_operador(dfs["precios_medios"], "{:.2f} €"), width="stretch")
 
         st.markdown("**Evolución de Ingreso Total Acumulado (€)**")
-        st.line_chart(dfs["ingresos_acum"], width="stretch")
-        st.dataframe(dfs["ingresos_acum"].style.format("{:,.2f} €"), width="stretch")
+        st.line_chart(dfs["ingresos_acum"], color=_colores_columnas(dfs["ingresos_acum"]), width="stretch")
+        st.dataframe(_estilo_columnas_operador(dfs["ingresos_acum"], "{:,.2f} €"), width="stretch")
 
     with col_b:
         st.markdown("**Evolución de Asientos Capturados por Turno (Pick Up)**")
-        st.bar_chart(dfs["asientos_turno"], width="stretch")
-        st.dataframe(dfs["asientos_turno"].style.format("{:d}"), width="stretch")
+        st.bar_chart(dfs["asientos_turno"], color=_colores_columnas(dfs["asientos_turno"]), width="stretch")
+        st.dataframe(_estilo_columnas_operador(dfs["asientos_turno"], "{:d}"), width="stretch")
 
         st.markdown("**Evolución de Ocupación Acumulada (%)**")
-        st.line_chart(dfs["ocupacion_acum"], width="stretch")
-        st.dataframe(dfs["ocupacion_acum"].style.format("{:.2f} %"), width="stretch")
+        st.line_chart(dfs["ocupacion_acum"], color=_colores_columnas(dfs["ocupacion_acum"]), width="stretch")
+        st.dataframe(_estilo_columnas_operador(dfs["ocupacion_acum"], "{:.2f} %"), width="stretch")
 
     with st.expander("Ver tabla completa turno a turno por compañía"):
         cols_ver = [
@@ -450,7 +479,7 @@ def render_resumen_evolucion(estado: dict[str, Any], mostrar_finanzas: bool = Tr
         ]
         if mostrar_finanzas:
             cols_ver += ["Costes Acumulados (€)", "Beneficio Acumulado (€)"]
-        st.dataframe(df_full[cols_ver], width="stretch", hide_index=True)
+        st.dataframe(_estilo_celda_compania(df_full[cols_ver]), width="stretch", hide_index=True)
 
 
 def asegurar_informes(estado: dict[str, Any]) -> dict[str, Any] | None:
@@ -486,6 +515,11 @@ def render_informes_admin(estado: dict[str, Any]) -> None:
     if not informes:
         return
     st.markdown("## Informes finales")
+    ranking = sorted(OPERADORES_ORDEN, key=lambda o: -informes["kpis"][o.value]["beneficio"])
+    cols_rk = st.columns(4)
+    for pos, o in enumerate(ranking):
+        with cols_rk[pos]:
+            st.markdown(chip_html(o.value, f"#{pos + 1} · {fmt_eur(informes['kpis'][o.value]['beneficio'])}"), unsafe_allow_html=True)
     with st.container(border=True):
         st.markdown(informes["admin"])
 
@@ -519,6 +553,7 @@ def render_informes_admin(estado: dict[str, Any]) -> None:
             st.markdown(narr["admin"])
     for op in OPERADORES_ORDEN:
         with st.expander(f"Informe de {NOMBRES_AEROLINEA[op.value]} ({op.value})"):
+            st.markdown(chip_html(op.value), unsafe_allow_html=True)
             st.markdown(informes["jugadores"][op.value])
             if narr.get(op.value):
                 st.markdown("**Redactado por IA:**")
@@ -576,10 +611,7 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
         for idx, op in enumerate(OPERADORES_ORDEN):
             op_c = op.value
             with cols_op[idx]:
-                st.markdown(
-                    f"<div style='background:{COLORES_OPERADOR[op_c]};color:{TEXTO_SOBRE_COLOR[op_c]};padding:4px 10px;border-radius:6px;font-weight:700;text-align:center;'>{op_c}</div>",
-                    unsafe_allow_html=True,
-                )
+                st.markdown(chip_html(op_c), unsafe_allow_html=True)
                 nuevos_pins[op_c] = st.text_input(f"PIN {op_c}", value=str(nuevos_pins.get(op_c, "")), key=f"gm_pin_{op_c}")
                 nuevas_ias[op_c] = st.checkbox(f"Controlado por IA ({op_c})", value=bool(nuevas_ias.get(op_c, False)), key=f"gm_ia_{op_c}")
 
@@ -621,10 +653,7 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
             es_ia = bool(ia_ops.get(op_c, False))
             enviado = op_c in pendientes
             with cols_st[idx]:
-                st.markdown(
-                    f"<div style='background:{COLORES_OPERADOR[op_c]};color:{TEXTO_SOBRE_COLOR[op_c]};padding:6px 10px;border-radius:6px;font-weight:800;text-align:center;'>{op_c}</div>",
-                    unsafe_allow_html=True,
-                )
+                st.markdown(chip_html(op_c), unsafe_allow_html=True)
                 if es_ia:
                     st.info("Automático (IA)")
                 elif enviado:

@@ -5,7 +5,10 @@ logotipos oficiales. Los colores son aproximaciones de la paleta corporativa.
 """
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,15 @@ PERFIL_TEXTO = {
 }
 
 
+# Color con buen contraste para gráficos de líneas/barras (Air Europa y Ryanair comparten el azul oscuro
+# de marca, así que en las gráficas Air Europa usa su azul cielo).
+COLOR_GRAFICO = {"UX": "#00A3E0", "FR": "#073590", "U2": "#FF6600", "VY": "#E6B800"}
+
+# Carpeta para las colas oficiales (ver assets/colas/README.md)
+DIR_COLAS = Path(__file__).resolve().parents[1] / "assets" / "colas"
+_MIME = {".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+
+
 def tema(op_code: str) -> TemaAerolinea:
     return TEMAS[str(op_code)]
 
@@ -70,12 +82,53 @@ def svg_cola(op_code: str, ancho: int = 64) -> str:
     )
 
 
+@lru_cache(maxsize=16)
+def _datauri(ruta: str, mtime: float) -> str:
+    p = Path(ruta)
+    return f"data:{_MIME[p.suffix.lower()]};base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+
+
+def archivo_cola(op_code: str) -> Path | None:
+    """Imagen oficial de la cola si existe en ``assets/colas/`` (UX.svg, FR.png, ...)."""
+    for ext in (".svg", ".png", ".webp", ".jpg", ".jpeg"):
+        p = DIR_COLAS / f"{op_code}{ext}"
+        if p.is_file():
+            return p
+    return None
+
+
+def cola_html(op_code: str, ancho: int = 54) -> str:
+    """Cola oficial (si hay imagen en assets/colas/) o, si no, la cola estilizada propia."""
+    p = archivo_cola(op_code)
+    if p is None:
+        return svg_cola(op_code, ancho)
+    uri = _datauri(str(p), p.stat().st_mtime)
+    alto = int(ancho * 1.25)
+    return (
+        f'<img src="{uri}" alt="Cola {tema(op_code).nombre}" '
+        f'style="width:{ancho}px;height:{alto}px;object-fit:contain;display:block;">'
+    )
+
+
+def chip_html(op_code: str, texto: str = "", ancho_cola: int = 26) -> str:
+    """Etiqueta con los colores de la compañía y su cola (para la vista del Game Master)."""
+    t = tema(op_code)
+    extra = f' <span style="font-weight:500;opacity:.92;">{texto}</span>' if texto else ""
+    return (
+        f'<div style="display:flex;align-items:center;gap:8px;background:{t.primario};color:{t.texto_sobre_primario};'
+        f'border-bottom:3px solid {t.secundario};border-radius:10px;padding:5px 10px;font-weight:800;">'
+        f'<span style="background:rgba(255,255,255,.92);border-radius:7px;padding:3px 6px 1px 6px;line-height:0;">'
+        f'{cola_html(op_code, ancho_cola)}</span>'
+        f'<span>{t.nombre} · {t.codigo}{extra}</span></div>'
+    )
+
+
 def cabecera_html(op_code: str, titulo: str, subtitulo: str = "") -> str:
     t = tema(op_code)
     sub = f'<div style="font-size:13px;opacity:.9;margin-top:2px;">{subtitulo}</div>' if subtitulo else ""
     return f"""
     <div class="rm-banner">
-      <div class="rm-banner-tail">{svg_cola(op_code, 54)}</div>
+      <div class="rm-banner-tail">{cola_html(op_code, 54)}</div>
       <div>
         <div class="rm-banner-kicker">{t.nombre} · {t.codigo}</div>
         <div class="rm-banner-title">{titulo}</div>

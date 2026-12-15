@@ -302,3 +302,30 @@ def test_subida_de_precio_penaliza_mas_en_celda_floja():
     pico = captado("tarde", 4, 1.3) / captado("tarde", 4, 1.0)
     floja = captado("Mañana", 1, 1.3) / captado("Mañana", 1, 1.0)
     assert pico > floja
+
+
+# ---------------------------------------------------------------- colas reales y colores del GM
+def test_cola_usa_imagen_oficial_si_existe(tmp_path, monkeypatch):
+    import ui.themes as T
+
+    monkeypatch.setattr(T, "DIR_COLAS", tmp_path)
+    assert "<svg" in T.cola_html("UX")                       # sin archivo: cola estilizada
+    (tmp_path / "UX.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    html = T.cola_html("UX")
+    assert "data:image/png;base64," in html and "<svg" not in html
+    (tmp_path / "FR.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    assert "data:image/svg+xml;base64," in T.cola_html("FR")
+
+
+def test_chip_gamemaster_lleva_los_colores_de_cada_compania():
+    from ui.themes import TEMAS, chip_html
+
+    for codigo, t in TEMAS.items():
+        h = chip_html(codigo, "texto")
+        assert t.primario in h and t.nombre in h and "texto" in h
+
+
+def test_colores_de_grafico_son_distintos_entre_compañias():
+    from ui.themes import COLOR_GRAFICO
+
+    assert len(set(COLOR_GRAFICO.values())) == 4
