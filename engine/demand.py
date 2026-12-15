@@ -11,6 +11,8 @@ Ideas principales
   del precio, así que subir todos los precios reduce el mercado (antes era fijo).
 * La demanda que una compañía no puede atender (AU o avión lleno) se recaptura solo en parte
   por las demás; el resto se pierde.
+* La **franja horaria y el día de la semana** modulan a cada segmento: en las celdas pico la demanda
+  es menos sensible al precio y reserva antes; en las flojas es más elástica y reserva más tarde.
 * Ruido de demanda reproducible (semilla de partida), ±7 % por celda y turno.
 """
 from __future__ import annotations
@@ -92,6 +94,45 @@ def _normalizacion(seg: str) -> float:
 
 _NORM = {seg: _normalizacion(seg) for seg in SEGMENTOS}
 
+# Efecto de la "intensidad" de la celda (franja × día) sobre cada segmento:
+#  * celdas pico (intensidad > 1): demanda MENOS sensible al precio y que reserva ANTES;
+#  * celdas flojas (intensidad < 1): demanda más elástica y que reserva más tarde.
+GAMMA_BETA = 0.35        # variación de β por unidad de intensidad
+LIMITE_BETA = (0.70, 1.30)
+DESPLAZA_CENTRO = 0.06   # adelanto de la curva de reservas por unidad de intensidad
+LIMITE_CENTRO = 0.08
+
+
+def _intensidad_bruta(seg: str, h_val: str, d_idx: int) -> float:
+    return peso_celda(h_val, d_idx) * _factor_segmento(seg, h_val, d_idx)
+
+
+def _media_intensidad(seg: str) -> float:
+    vals = [_intensidad_bruta(seg, h, d) for h in _FRANJAS for d in range(7) if peso_celda(h, d) > 0]
+    return sum(vals) / len(vals) if vals else 1.0
+
+
+_MEDIA_INT = {seg: _media_intensidad(seg) for seg in SEGMENTOS}
+
+
+def intensidad_celda(seg: str, h_val: str, d_idx: int) -> float:
+    """Intensidad relativa de la celda para el segmento (1,0 = celda media)."""
+    if peso_celda(h_val, d_idx) <= 0:
+        return 0.0
+    return _intensidad_bruta(seg, h_val, d_idx) / _MEDIA_INT[seg]
+
+
+def beta_celda(seg: str, h_val: str, d_idx: int) -> float:
+    i = intensidad_celda(seg, h_val, d_idx)
+    mult = min(LIMITE_BETA[1], max(LIMITE_BETA[0], 1.0 - GAMMA_BETA * (i - 1.0)))
+    return SEGMENTOS[seg]["beta"] * mult
+
+
+def centro_celda(seg: str, h_val: str, d_idx: int) -> float:
+    i = intensidad_celda(seg, h_val, d_idx)
+    desplaza = min(LIMITE_CENTRO, max(-LIMITE_CENTRO, DESPLAZA_CENTRO * (i - 1.0)))
+    return SEGMENTOS[seg]["centro"] - desplaza
+
 
 def precio_referencia(h_val: str, d_idx: int) -> float:
     return PRECIO_REF_BASE * MULT_REF_FRANJA.get(h_val, 1.0) * MULT_REF_DIA[d_idx]
@@ -115,10 +156,11 @@ def demanda_potencial_segmento(
     if w <= 0.0:
         return 0.0
     cfg = SEGMENTOS[seg]
+    centro = centro_celda(seg, h_val, d_idx)
     delta = max(
         0.0,
-        curva_acumulada(turno, total_turnos, cfg["centro"], cfg["k"])
-        - curva_acumulada(turno - 1, total_turnos, cfg["centro"], cfg["k"]),
+        curva_acumulada(turno, total_turnos, centro, cfg["k"])
+        - curva_acumulada(turno - 1, total_turnos, centro, cfg["k"]),
     )
     return demanda_base * w * cfg["cuota"] * _factor_segmento(seg, h_val, d_idx) * _NORM[seg] * delta
 
@@ -194,7 +236,7 @@ def asignar_demanda_celda(
                 continue
             rel = precio_efectivo(precios[op], precios_asiento.get(op, 0.0)) / ref_seg
             rel = min(4.0, max(0.4, rel))
-            atractivo[op] = CALIDAD_SEGMENTO[op][seg] * math.exp(-cfg["beta"] * (rel - 1.0))
+            atractivo[op] = CALIDAD_SEGMENTO[op][seg] * math.exp(-beta_celda(seg, h_val, d_idx) * (rel - 1.0))
         suma = sum(atractivo.values())
         if suma <= 0:
             continue

@@ -37,6 +37,8 @@ que está en `.gitignore`.
 3. La demanda de cada celda (franja × día) se calcula con el **modelo v2** (`engine/demand.py`):
    - Dos segmentos: **ocio** (sensible al precio, reserva pronto) y **negocio** (poco sensible, reserva tarde,
      valora la calidad; pesa más en mañanas laborables y vuelos de jueves/viernes).
+   - La **franja y el día de la semana** modulan cada segmento: en las celdas pico (p. ej. viernes tarde, lunes mañana
+     para negocio) la demanda es menos sensible al precio y reserva antes; en las flojas es más elástica y reserva más tarde.
    - Atractivo de cada compañía = calidad por segmento × `exp(-β·(precio efectivo / precio de referencia − 1))`.
      El precio efectivo incluye el precio de asiento (ancillaries).
    - **Opción exterior** (tren, coche, no viajar): si todos suben precios, el mercado se contrae.

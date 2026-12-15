@@ -267,3 +267,38 @@ def test_temas_corporativos_completos():
     assert len({t.primario for t in TEMAS.values()}) == 4
     for c in TEMAS:
         assert "<svg" in svg_cola(c) and TEMAS[c].primario in css_tema(c)
+
+
+# ---------------------------------------------------------------- DOW y franja modulan la demanda
+def test_celdas_pico_son_menos_sensibles_y_reservan_antes():
+    from engine.demand import beta_celda, centro_celda, intensidad_celda
+
+    for seg in ("ocio", "negocio"):
+        # celda pico vs. floja de cada segmento
+        pico, floja = (("tarde", 4), ("Mañana", 1)) if seg == "ocio" else (("Mañana", 0), ("medio dia", 3))
+        assert intensidad_celda(seg, *pico) > 1 > intensidad_celda(seg, *floja)
+        assert beta_celda(seg, *pico) < beta_celda(seg, *floja)       # menos sensible al precio
+        assert centro_celda(seg, *pico) < centro_celda(seg, *floja)   # reserva antes
+
+
+def test_modulacion_por_celda_esta_acotada():
+    from engine.demand import DISTRIBUCIONES_DOW_TURNO, LIMITE_BETA, SEGMENTOS, beta_celda, peso_celda
+
+    for seg, cfg in SEGMENTOS.items():
+        for h in DISTRIBUCIONES_DOW_TURNO:
+            for d in range(7):
+                if peso_celda(h, d) > 0:
+                    b = beta_celda(seg, h, d)
+                    assert cfg["beta"] * LIMITE_BETA[0] - 1e-9 <= b <= cfg["beta"] * LIMITE_BETA[1] + 1e-9
+
+
+def test_subida_de_precio_penaliza_mas_en_celda_floja():
+    def captado(h, d, mult):
+        precios = {op: precio_referencia(h, d) for op in OPS}
+        precios[Operador.UX] *= mult
+        cap, _, _ = asignar_demanda_celda(h, d, 3, 10, 800.0, precios, {op: 8.0 for op in OPS}, {op: 180 for op in OPS}, semilla=1)
+        return cap[Operador.UX]
+    # misma subida del 30 %: se pierde mayor proporción de ventas en la celda floja (mar mañana) que en la pico (vie tarde)
+    pico = captado("tarde", 4, 1.3) / captado("tarde", 4, 1.0)
+    floja = captado("Mañana", 1, 1.3) / captado("Mañana", 1, 1.0)
+    assert pico > floja
