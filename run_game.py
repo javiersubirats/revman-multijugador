@@ -181,6 +181,56 @@ def obtener_estado_acumulado_previo(
     return ocup_prev, rev_tiquet_prev, rev_actual_prev
 
 
+def repartir_demanda(
+    demanda: int,
+    pesos: dict[Operador, float],
+    capacidades: dict[Operador, int],
+) -> dict[Operador, int]:
+    """Reparte ``demanda`` entre operadores según ``pesos`` respetando sus capacidades.
+
+    - La demanda que un operador no puede absorber (AU o avión lleno) se redistribuye
+      entre los demás en proporción a sus pesos (no se pierde).
+    - El redondeo usa el método del mayor resto: no depende del orden de los operadores.
+    - Es determinista (los empates se resuelven por peso y luego por orden del enum).
+    """
+    asignado: dict[Operador, int] = {op: 0 for op in pesos}
+    restante = max(0, int(demanda))
+    activos = [op for op in pesos if capacidades.get(op, 0) > 0 and pesos[op] > 0]
+
+    # 1) Los operadores cuyo cupo es menor que su cuota ideal se llenan y salen del reparto.
+    while restante > 0 and activos:
+        total_w = sum(pesos[o] for o in activos)
+        saturados = [o for o in activos if restante * pesos[o] / total_w >= capacidades[o] - asignado[o]]
+        if not saturados:
+            break
+        for o in saturados:
+            libre = capacidades[o] - asignado[o]
+            asignado[o] += libre
+            restante -= libre
+        activos = [o for o in activos if o not in saturados]
+
+    # 2) Reparto del resto entre los no saturados: parte entera + mayor resto.
+    if restante > 0 and activos:
+        total_w = sum(pesos[o] for o in activos)
+        ideal = {o: restante * pesos[o] / total_w for o in activos}
+        base = {o: min(int(ideal[o]), capacidades[o] - asignado[o]) for o in activos}
+        for o in activos:
+            asignado[o] += base[o]
+        sobrante = restante - sum(base.values())
+        orden = sorted(
+            activos,
+            key=lambda o: (-(ideal[o] - int(ideal[o])), -pesos[o], list(Operador).index(o)),
+        )
+        i = 0
+        while sobrante > 0 and any(asignado[o] < capacidades[o] for o in activos):
+            o = orden[i % len(orden)]
+            if asignado[o] < capacidades[o]:
+                asignado[o] += 1
+                sobrante -= 1
+            i += 1
+    return asignado
+
+
 def simular_turno(
     jugadas: dict[Operador, dict],
     numero_turno: int,
@@ -233,25 +283,21 @@ def simular_turno(
             )
 
             pesos = {}
+            capacidades = {}
             for op in Operador:
                 celda = estado.jugada_actual[op][SlotTarifario.UNICO][d][h]
                 precio_eff = max(1, int(celda.precio))
                 pesos[op] = calidad[op] / (precio_eff ** elasticidad)
+                ya_ocupados = ocup_prev.get(op.value, {}).get(h_val, [0] * 7)[d_idx]
+                plazas_libres_avion = max(0, CAPACIDAD_MAXIMA - ya_ocupados)
+                capacidades[op] = min(celda.au, plazas_libres_avion)
 
-            suma_pesos = sum(pesos.values())
-            demanda_restante = demanda_celda
+            reparto = repartir_demanda(demanda_celda, pesos, capacidades)
 
             for op in Operador:
                 celda = estado.jugada_actual[op][SlotTarifario.UNICO][d][h]
                 res = estado.resultados_actuales[op][SlotTarifario.UNICO][d][h]
-                ya_ocupados = ocup_prev.get(op.value, {}).get(h_val, [0] * 7)[d_idx]
-                plazas_libres_avion = max(0, CAPACIDAD_MAXIMA - ya_ocupados)
-                au_efectivo = min(celda.au, plazas_libres_avion)
-
-                cuota = (pesos[op] / suma_pesos) if suma_pesos > 0 else 0.0
-                demanda_op = min(demanda_restante, round(demanda_celda * cuota))
-                capturados = min(au_efectivo, demanda_op, demanda_restante)
-                demanda_restante = max(0, demanda_restante - capturados)
+                capturados = reparto[op]
 
                 seat_p = getattr(res, "_seat", 0.0)
                 rev_tiquet = round(capturados * int(celda.precio), 2)
@@ -260,7 +306,7 @@ def simular_turno(
                 res.rev_tiquet = rev_tiquet
                 res.rev_ancillaries = rev_anc
                 res.rev_actual = round(rev_tiquet + rev_anc, 2)
-                res.au_restante = max(0, au_efectivo - capturados)
+                res.au_restante = max(0, capacidades[op] - capturados)
 
     return estado
 
@@ -516,6 +562,7 @@ def main() -> int:
 
     calc = CalculadorCostesYBeneficio(capacidad_vuelo=CAPACIDAD_MAXIMA, coste_por_asiento_disponible=True)
     cierre_turno = calc.evaluar_partida_completa([RegistroSimple(estado)], {})
+    costes_turno = calc.coste_turno(args.total_turnos)
 
     slots_operados = {
         op.value: sum(
@@ -538,10 +585,10 @@ def main() -> int:
             op.value: {
                 "asientos": cierre_turno.detalle_por_operador[op].asientos_totales,
                 "ingresos": cierre_turno.detalle_por_operador[op].rev_actual_total,
-                "costes": round(cierre_turno.detalle_por_operador[op].coste_total * args.factor_coste, 2),
+                "costes": round(costes_turno[op] * args.factor_coste, 2),
                 "beneficio": round(
                     cierre_turno.detalle_por_operador[op].rev_actual_total
-                    - cierre_turno.detalle_por_operador[op].coste_total * args.factor_coste,
+                    - costes_turno[op] * args.factor_coste,
                     2,
                 ),
             }

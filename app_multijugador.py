@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import random
@@ -13,7 +14,7 @@ import pandas as pd
 import streamlit as st
 
 from domain.models import CeldaJugada, DiaSemana, Operador, SlotTarifario, Turno
-from engine.costs_and_profit import CalculadorCostesYBeneficio
+from engine.costs_and_profit import CalculadorCostesYBeneficio, resumen_desde_historial
 from run_game import (
     BLOQUEADAS,
     CAPACIDAD_MAXIMA,
@@ -25,7 +26,6 @@ from run_game import (
     fmt_eur,
     generar_jugada_ia,
     obtener_estado_acumulado_previo,
-    reconstruir_snapshots,
     sanear_jugada_humana,
     simular_turno,
 )
@@ -41,7 +41,11 @@ from ui.local_html_turn_ui import (
 RAIZ = Path(__file__).resolve().parent
 ESTADO_DIR = RAIZ / "salida_multijugador"
 ESTADO_FILE = ESTADO_DIR / "estado_sala.json"
-FILE_LOCK = threading.Lock()
+# RLock: permite agrupar leer-modificar-guardar en una sola transacción (cargar/guardar_estado
+# vuelven a adquirir el mismo lock desde el mismo hilo sin bloquearse).
+FILE_LOCK = threading.RLock()
+
+PINS_POR_DEFECTO = {"GM": "admin123", "UX": "1111", "FR": "2222", "U2": "3333", "VY": "4444"}
 
 OPERADORES_ORDEN = [Operador.UX, Operador.FR, Operador.U2, Operador.VY]
 DIAS_LISTA = list(DiaSemana)
@@ -60,15 +64,32 @@ def _leer_secreto_o_env(clave: str, default: str) -> str:
     return default
 
 
+def pin_correcto(ingresado: str, esperado: str) -> bool:
+    """Comparación en tiempo constante; un PIN vacío configurado nunca da acceso."""
+    if not esperado:
+        return False
+    return hmac.compare_digest(str(ingresado).encode("utf-8"), str(esperado).encode("utf-8"))
+
+
+def pins_por_defecto_en_uso(estado: dict[str, Any]) -> list[str]:
+    en_uso = []
+    if str(estado.get("gm_pin", "")) == PINS_POR_DEFECTO["GM"]:
+        en_uso.append("Game Master")
+    for op_code, pin in (estado.get("pins") or {}).items():
+        if str(pin) == PINS_POR_DEFECTO.get(op_code):
+            en_uso.append(op_code)
+    return en_uso
+
+
 def _estado_inicial() -> dict[str, Any]:
     return {
         "sala_nombre": "Clase Revenue Management",
-        "gm_pin": _leer_secreto_o_env("REVMAN_GM_PIN", "admin123"),
+        "gm_pin": _leer_secreto_o_env("REVMAN_GM_PIN", PINS_POR_DEFECTO["GM"]),
         "pins": {
-            "UX": _leer_secreto_o_env("REVMAN_PIN_UX", "1111"),
-            "FR": _leer_secreto_o_env("REVMAN_PIN_FR", "2222"),
-            "U2": _leer_secreto_o_env("REVMAN_PIN_U2", "3333"),
-            "VY": _leer_secreto_o_env("REVMAN_PIN_VY", "4444"),
+            "UX": _leer_secreto_o_env("REVMAN_PIN_UX", PINS_POR_DEFECTO["UX"]),
+            "FR": _leer_secreto_o_env("REVMAN_PIN_FR", PINS_POR_DEFECTO["FR"]),
+            "U2": _leer_secreto_o_env("REVMAN_PIN_U2", PINS_POR_DEFECTO["U2"]),
+            "VY": _leer_secreto_o_env("REVMAN_PIN_VY", PINS_POR_DEFECTO["VY"]),
         },
         "ia_operadores": {"UX": False, "FR": False, "U2": False, "VY": False},
         "total_turnos": 10,
@@ -172,6 +193,17 @@ def calcular_metricas_turno_operador(
 
 
 def ejecutar_turno_actual(estado: dict[str, Any], forzar_ia_faltantes: bool = False) -> tuple[bool, str]:
+    """Ejecuta el turno actual sobre el estado MÁS RECIENTE del disco (no el de la sesión)."""
+    with FILE_LOCK:
+        fresco = cargar_estado()
+        ok, msg = _ejecutar_turno_actual_locked(fresco, forzar_ia_faltantes)
+        if ok:
+            estado.clear()
+            estado.update(fresco)
+        return ok, msg
+
+
+def _ejecutar_turno_actual_locked(estado: dict[str, Any], forzar_ia_faltantes: bool = False) -> tuple[bool, str]:
     if estado.get("finalizada"):
         return False, "La partida ya está finalizada."
 
@@ -225,6 +257,7 @@ def ejecutar_turno_actual(estado: dict[str, Any], forzar_ia_faltantes: bool = Fa
 
     calc = CalculadorCostesYBeneficio(capacidad_vuelo=CAPACIDAD_MAXIMA, coste_por_asiento_disponible=True)
     cierre_turno = calc.evaluar_partida_completa([RegistroSimple(sim_estado)], {})
+    costes_turno = calc.coste_turno(total_turnos)
 
     slots_operados = {
         op.value: sum(
@@ -246,7 +279,7 @@ def ejecutar_turno_actual(estado: dict[str, Any], forzar_ia_faltantes: bool = Fa
         det = cierre_turno.detalle_por_operador[op]
         asientos_t = int(det.asientos_totales)
         ingresos_t = round(float(det.rev_actual_total), 2)
-        costes_t = round(float(det.coste_total), 2)
+        costes_t = float(costes_turno[op])
         beneficio_t = round(ingresos_t - costes_t, 2)
 
         asientos_acum_prev = sum(int(h["operadores"][op_code]["asientos"]) for h in historial)
@@ -357,8 +390,7 @@ def render_resumen_evolucion(estado: dict[str, Any], mostrar_finanzas: bool = Tr
     st.subheader(f"Resumen y Evolución de la Partida (hasta Turno {ultimo_turno} de {estado.get('total_turnos', 10)})")
 
     if mostrar_finanzas:
-        calc = CalculadorCostesYBeneficio(capacidad_vuelo=CAPACIDAD_MAXIMA, coste_por_asiento_disponible=True)
-        cierre = calc.evaluar_partida_completa(reconstruir_snapshots(historial), {})
+        cierre = resumen_desde_historial(historial, capacidad_vuelo=CAPACIDAD_MAXIMA)
 
         c1, c2 = st.columns(2)
         with c1:
@@ -461,7 +493,7 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
         with c2:
             nueva_demanda = st.number_input("Demanda base por celda", min_value=200.0, max_value=20000.0, value=float(estado.get("demanda_base", DEMANDA_BASE_DEFAULT)), step=100.0)
         with c3:
-            nueva_gm_pin = st.text_input("Clave Game Master", value=str(estado.get("gm_pin", "admin123")))
+            nueva_gm_pin = st.text_input("Clave Game Master", value=str(estado.get("gm_pin", PINS_POR_DEFECTO["GM"])))
 
         st.markdown("**PINs por compañía y control IA:**")
         cols_op = st.columns(4)
@@ -480,12 +512,14 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
         b_save, b_reset = st.columns(2)
         with b_save:
             if st.button("Guardar configuración de sala", use_container_width=True):
-                estado["total_turnos"] = int(nuevo_total)
-                estado["demanda_base"] = float(nueva_demanda)
-                estado["gm_pin"] = nueva_gm_pin.strip() or "admin123"
-                estado["pins"] = nuevos_pins
-                estado["ia_operadores"] = nuevas_ias
-                guardar_estado(estado)
+                with FILE_LOCK:
+                    estado = cargar_estado()
+                    estado["total_turnos"] = int(nuevo_total)
+                    estado["demanda_base"] = float(nueva_demanda)
+                    estado["gm_pin"] = nueva_gm_pin.strip() or PINS_POR_DEFECTO["GM"]
+                    estado["pins"] = nuevos_pins
+                    estado["ia_operadores"] = nuevas_ias
+                    guardar_estado(estado)
                 st.success("Configuración guardada.")
                 st.rerun()
         with b_reset:
@@ -493,7 +527,7 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
                 nuevo_est = _estado_inicial()
                 nuevo_est["total_turnos"] = int(nuevo_total)
                 nuevo_est["demanda_base"] = float(nueva_demanda)
-                nuevo_est["gm_pin"] = nueva_gm_pin.strip() or "admin123"
+                nuevo_est["gm_pin"] = nueva_gm_pin.strip() or PINS_POR_DEFECTO["GM"]
                 nuevo_est["pins"] = nuevos_pins
                 nuevo_est["ia_operadores"] = nuevas_ias
                 guardar_estado(nuevo_est)
@@ -523,8 +557,10 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
                     hora = pendientes[op_c].get("enviado_en", "Recibido")
                     st.success(f"Enviado ({hora})")
                     if st.button(f"Desbloquear {op_c}", key=f"unlock_{op_c}", use_container_width=True):
-                        del estado["jugadas_pendientes"][op_c]
-                        guardar_estado(estado)
+                        with FILE_LOCK:
+                            fresco = cargar_estado()
+                            fresco.get("jugadas_pendientes", {}).pop(op_c, None)
+                            guardar_estado(fresco)
                         st.rerun()
                 else:
                     st.warning("Pendiente de envío")
@@ -721,12 +757,17 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                     "entradas": entradas_form,
                 })
                 jugada_clean["enviado_en"] = datetime.now().strftime("%H:%M:%S")
-                estado_fresco = cargar_estado()
-                if int(estado_fresco.get("turno_actual", 1)) != turno_act or estado_fresco.get("finalizada"):
+                turno_cambiado = False
+                with FILE_LOCK:  # leer-modificar-guardar atómico: dos envíos simultáneos no se pisan
+                    estado_fresco = cargar_estado()
+                    if int(estado_fresco.get("turno_actual", 1)) != turno_act or estado_fresco.get("finalizada"):
+                        turno_cambiado = True
+                    else:
+                        estado_fresco.setdefault("jugadas_pendientes", {})[op_code] = jugada_clean
+                        guardar_estado(estado_fresco)
+                if turno_cambiado:
                     st.warning("El turno ya cambió en el servidor. Recargando...")
                     st.rerun()
-                estado_fresco.setdefault("jugadas_pendientes", {})[op_code] = jugada_clean
-                guardar_estado(estado_fresco)
                 st.success(f"Jugada del Turno {turno_act} enviada correctamente.")
                 time.sleep(0.3)
                 st.rerun()
@@ -807,14 +848,22 @@ def main() -> None:
             st.rerun()
 
     if rol_elegido == "Game Master (Ejecutor)":
-        if pin_ingresado != str(estado.get("gm_pin", "admin123")):
-            st.warning("Introduce la clave del Game Master en la barra lateral (por defecto: `admin123`).")
+        if not pin_correcto(pin_ingresado, str(estado.get("gm_pin", ""))):
+            st.warning("Introduce la clave del Game Master en la barra lateral.")
             return
+        inseguros = pins_por_defecto_en_uso(estado)
+        if inseguros:
+            st.error(
+                "Seguridad: se están usando PINs por defecto para: "
+                + ", ".join(inseguros)
+                + ". Cámbialos en «Configuración de sala» o define las variables/secrets "
+                "REVMAN_GM_PIN y REVMAN_PIN_UX/FR/U2/VY antes de abrir la sala a los jugadores."
+            )
         render_vista_gamemaster(estado)
     else:
         op = Operador(rol_elegido)
         pin_esperado = str(estado.get("pins", {}).get(op.value, ""))
-        if pin_ingresado != pin_esperado:
+        if not pin_correcto(pin_ingresado, pin_esperado):
             st.warning(f"Introduce el PIN de **{op.value}** en la barra lateral para acceder a tu tablero.")
             return
         render_vista_jugador(estado, op)

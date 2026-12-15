@@ -85,6 +85,15 @@ class CalculadorCostesYBeneficio:
                 op: round(val, 2) for op, val in costes_fijos_partida.items()
             }
 
+    def coste_turno(self, total_turnos: int) -> Dict[Operador, float]:
+        """Coste imputable a UN turno: el coste fijo de la partida repartido a partes iguales.
+
+        Así la suma de los costes de todos los turnos coincide con el coste total de la
+        partida (antes cada turno cargaba el coste completo y se multiplicaba por N).
+        """
+        n = max(1, int(total_turnos))
+        return {op: round(self.costes_fijos_partida[op] / n, 2) for op in Operador}
+
     def _contar_slots_disponibles(self, snap, op: Operador) -> int:
         slots_activos = 0
         if snap and getattr(snap, "jugada_actual", None) and op in snap.jugada_actual:
@@ -146,3 +155,47 @@ class CalculadorCostesYBeneficio:
             max_beneficio_neto=detalle[ganador_ben].beneficio_neto,
             detalle_por_operador=detalle,
         )
+
+
+
+def resumen_desde_historial(
+    historial: list,
+    costes_fijos_partida: Optional[Dict[Operador, float]] = None,
+    capacidad_vuelo: int = 180,
+    slots_partida: int = 17,
+) -> CierrePartidaFinanciero:
+    """Acumula ingresos, costes y beneficio sumando los registros por turno del historial.
+
+    Usa los campos ``asientos``, ``ingresos`` y ``costes`` de cada turno, de modo que el
+    resumen de la partida y las tablas turno a turno son siempre coherentes entre sí
+    (también a mitad de partida).
+    """
+    detalle: Dict[Operador, ResumenFinancieroOperador] = {}
+    for op in Operador:
+        rev = coste = 0.0
+        asientos = 0
+        slots_ref = 0
+        for reg in historial:
+            d = reg["operadores"][op.value]
+            rev += float(d.get("ingresos", 0.0))
+            coste += float(d.get("costes", 0.0))
+            asientos += int(d.get("asientos", 0))
+            slots_ref = max(slots_ref, int(reg.get("slots_operados", {}).get(op.value, 0)))
+        slots_ref = slots_ref or slots_partida
+        detalle[op] = ResumenFinancieroOperador(
+            operador=op,
+            rev_actual_total=round(rev, 2),
+            coste_total=round(coste, 2),
+            beneficio_neto=round(rev - coste, 2),
+            asientos_totales=asientos,
+            asientos_disponibles_totales=slots_ref * capacidad_vuelo,
+        )
+    ganador_rev = max(Operador, key=lambda o: detalle[o].rev_actual_total)
+    ganador_ben = max(Operador, key=lambda o: detalle[o].beneficio_neto)
+    return CierrePartidaFinanciero(
+        ganador_rev_actual=ganador_rev,
+        max_rev_actual_total=detalle[ganador_rev].rev_actual_total,
+        ganador_beneficio=ganador_ben,
+        max_beneficio_neto=detalle[ganador_ben].beneficio_neto,
+        detalle_por_operador=detalle,
+    )
