@@ -1,7 +1,7 @@
 """Identidad visual de cada aerolínea: colores corporativos aproximados y cola (tail fin) en SVG.
 
-Las colas son dibujos geométricos propios, inspirados en la librea de cada compañía; no son
-logotipos oficiales. Los colores son aproximaciones de la paleta corporativa.
+Si hay una imagen en ``assets/colas/`` (UX.png, FR.png, ...) se usa la cola real; si no, una cola
+estilizada propia como alternativa. Los colores corresponden a los de las colas reales.
 """
 from __future__ import annotations
 
@@ -25,13 +25,13 @@ class TemaAerolinea:
 
 TEMAS: dict[str, TemaAerolinea] = {
     # Air Europa: azul marino + azul cielo
-    "UX": TemaAerolinea("UX", "Air Europa", "#0A2A66", "#00A3E0", "#FFFFFF", "#EAF4FB", "#9CCBEA", "#0A2A66"),
+    "UX": TemaAerolinea("UX", "Air Europa", "#365295", "#627AB4", "#FFFFFF", "#EDF1F9", "#A9B8DC", "#223F84"),
     # Ryanair: azul real + amarillo
-    "FR": TemaAerolinea("FR", "Ryanair", "#073590", "#F1C933", "#FFFFFF", "#EEF2FB", "#A9BCE8", "#073590"),
+    "FR": TemaAerolinea("FR", "Ryanair", "#0F2757", "#EECB22", "#FFFFFF", "#EEF1F8", "#A7B3D0", "#0F2757"),
     # easyJet: naranja + gris carbón
-    "U2": TemaAerolinea("U2", "easyJet", "#FF6600", "#333333", "#FFFFFF", "#FFF3EA", "#FFC299", "#7A3000"),
+    "U2": TemaAerolinea("U2", "easyJet", "#F06B11", "#333333", "#FFFFFF", "#FFF3EA", "#FFC299", "#7A3000"),
     # Vueling: amarillo + gris
-    "VY": TemaAerolinea("VY", "Vueling", "#FFCC00", "#58595B", "#2B2B2B", "#FFFBE6", "#FFE680", "#58595B"),
+    "VY": TemaAerolinea("VY", "Vueling", "#FFCC00", "#535253", "#2B2B2B", "#FFFBE6", "#FFE680", "#535253"),
 }
 
 PERFIL_TEXTO = {
@@ -42,9 +42,9 @@ PERFIL_TEXTO = {
 }
 
 
-# Color con buen contraste para gráficos de líneas/barras (Air Europa y Ryanair comparten el azul oscuro
-# de marca, así que en las gráficas Air Europa usa su azul cielo).
-COLOR_GRAFICO = {"UX": "#00A3E0", "FR": "#073590", "U2": "#FF6600", "VY": "#E6B800"}
+# Color con buen contraste para gráficos de líneas/barras: Air Europa (azul medio), Ryanair (azul marino),
+# easyJet (naranja) y Vueling (gris de su librea), para poder distinguir las cuatro líneas.
+COLOR_GRAFICO = {"UX": "#6D8FD9", "FR": "#0F2757", "U2": "#F06B11", "VY": "#8A8A8A"}
 
 # Carpeta para las colas oficiales (ver assets/colas/README.md)
 DIR_COLAS = Path(__file__).resolve().parents[1] / "assets" / "colas"
@@ -103,21 +103,21 @@ def cola_html(op_code: str, ancho: int = 54) -> str:
     if p is None:
         return svg_cola(op_code, ancho)
     uri = _datauri(str(p), p.stat().st_mtime)
-    alto = int(ancho * 1.25)
+    alto = int(ancho * 0.95)  # las colas reales son apaisadas (≈1,3:1)
     return (
         f'<img src="{uri}" alt="Cola {tema(op_code).nombre}" '
-        f'style="width:{ancho}px;height:{alto}px;object-fit:contain;display:block;">'
+        f'style="height:{alto}px;width:auto;display:block;">'
     )
 
 
-def chip_html(op_code: str, texto: str = "", ancho_cola: int = 26) -> str:
+def chip_html(op_code: str, texto: str = "", ancho_cola: int = 34) -> str:
     """Etiqueta con los colores de la compañía y su cola (para la vista del Game Master)."""
     t = tema(op_code)
     extra = f' <span style="font-weight:500;opacity:.92;">{texto}</span>' if texto else ""
     return (
         f'<div style="display:flex;align-items:center;gap:8px;background:{t.primario};color:{t.texto_sobre_primario};'
         f'border-bottom:3px solid {t.secundario};border-radius:10px;padding:5px 10px;font-weight:800;">'
-        f'<span style="background:rgba(255,255,255,.92);border-radius:7px;padding:3px 6px 1px 6px;line-height:0;">'
+        f'<span style="background:rgba(255,255,255,.92);border-radius:7px;padding:3px 6px 3px 6px;line-height:0;">'
         f'{cola_html(op_code, ancho_cola)}</span>'
         f'<span>{t.nombre} · {t.codigo}{extra}</span></div>'
     )
@@ -153,11 +153,11 @@ def css_tema(op_code: str) -> str:
       }}
       .rm-banner {{
         display:flex; align-items:center; gap:16px;
-        background: linear-gradient(100deg, var(--rm-primary) 0%, var(--rm-primary) 62%, var(--rm-accent) 160%);
+        background: var(--rm-primary);
         color: var(--rm-on-primary); padding: 12px 20px; border-radius: 14px; margin-bottom: 14px;
         border-bottom: 4px solid var(--rm-accent);
       }}
-      .rm-banner-tail {{ background: rgba(255,255,255,.92); border-radius: 12px; padding: 6px 10px 2px 10px; line-height:0; }}
+      .rm-banner-tail {{ background: rgba(255,255,255,.92); border-radius: 12px; padding: 7px 9px 7px 9px; line-height:0; }}
       .rm-banner-kicker {{ font-size: 12px; letter-spacing: .12em; text-transform: uppercase; opacity:.85; font-weight:700; }}
       .rm-banner-title {{ font-size: 24px; font-weight: 800; line-height: 1.15; }}
       .rm-card {{ background: var(--rm-soft); border: 1px solid var(--rm-border); border-left: 5px solid var(--rm-primary);

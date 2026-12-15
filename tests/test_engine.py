@@ -329,3 +329,12 @@ def test_colores_de_grafico_son_distintos_entre_compañias():
     from ui.themes import COLOR_GRAFICO
 
     assert len(set(COLOR_GRAFICO.values())) == 4
+
+
+def test_colas_incluidas_en_el_repositorio():
+    from ui.themes import TEMAS, archivo_cola, cola_html
+
+    for codigo in TEMAS:
+        ruta = archivo_cola(codigo)
+        assert ruta is not None and ruta.stat().st_size < 300_000
+        assert "data:image/" in cola_html(codigo)
