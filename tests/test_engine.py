@@ -7,6 +7,12 @@ import pytest
 
 from domain.models import Operador
 from engine.costs_and_profit import CalculadorCostesYBeneficio, resumen_desde_historial
+from engine.demand import (
+    asignar_demanda_celda,
+    curva_acumulada,
+    demanda_potencial_segmento,
+    precio_referencia,
+)
 from run_game import (
     CAPACIDAD_MAXIMA,
     repartir_demanda,
@@ -96,3 +102,168 @@ def test_resumen_historial_coincide_con_costes_totales_al_final():
         assert d.beneficio_neto == pytest.approx(d.rev_actual_total - d.coste_total, abs=0.01)
     # el operador más barato (FR) debe ser el líder en beneficio con ingresos iguales
     assert cierre.ganador_beneficio == Operador.FR
+
+
+# ---------------------------------------------------------------- modelo de demanda v2
+def _mercado(mult, seat=8.0, h="Mañana", d=0, turno=5, caps=None):
+    precios = {op: precio_referencia(h, d) * mult for op in OPS}
+    asientos = {op: seat for op in OPS}
+    caps = caps or {op: 180 for op in OPS}
+    cap, perd, total = asignar_demanda_celda(h, d, turno, 10, 800.0, precios, asientos, caps)
+    return cap, perd, total
+
+
+def test_mercado_se_contrae_si_suben_todos_los_precios():
+    totales = [_mercado(m)[2] for m in (0.8, 1.0, 1.3, 1.8)]
+    assert totales == sorted(totales, reverse=True) and totales[0] > totales[-1]
+
+
+def test_bajar_precio_gana_cuota():
+    precios = {op: precio_referencia("tarde", 4) for op in OPS}
+    asientos = {op: 8.0 for op in OPS}
+    caps = {op: 180 for op in OPS}
+    base, _, _ = asignar_demanda_celda("tarde", 4, 4, 10, 800.0, precios, asientos, caps)
+    precios[Operador.FR] *= 0.8
+    rebaja, _, _ = asignar_demanda_celda("tarde", 4, 4, 10, 800.0, precios, asientos, caps)
+    assert rebaja[Operador.FR] > base[Operador.FR]
+
+
+def test_precio_de_asiento_alto_resta_demanda():
+    barato, _, _ = _mercado(1.0, seat=0.0)
+    caro, _, _ = _mercado(1.0, seat=15.0)
+    assert sum(caro.values()) < sum(barato.values())
+
+
+def test_negocio_reserva_mas_tarde_que_ocio():
+    assert curva_acumulada(5, 10, 0.78, 9.0) < curva_acumulada(5, 10, 0.42, 7.0)
+    tempr = demanda_potencial_segmento("ocio", "Mañana", 0, 2, 10, 800.0)
+    tardio = demanda_potencial_segmento("negocio", "Mañana", 0, 9, 10, 800.0)
+    assert tempr > 0 and tardio > 0
+    assert demanda_potencial_segmento("negocio", "Mañana", 0, 1, 10, 800.0) < tardio
+
+
+def test_desborde_se_recaptura_solo_en_parte():
+    caps = {op: 180 for op in OPS}
+    caps[Operador.UX] = 5
+    cap, perd, total = _mercado(1.0, caps=caps)
+    assert cap[Operador.UX] == 5 and perd[Operador.UX] > 0
+    sin_limite, _, _ = _mercado(1.0)
+    ganancia_resto = sum(cap[o] - sin_limite[o] for o in OPS if o != Operador.UX)
+    assert 0 < ganancia_resto < perd[Operador.UX]  # recaptura parcial
+
+
+def test_demanda_reproducible_con_semilla():
+    assert _mercado(1.0) == _mercado(1.0)
+
+
+def test_estrategia_segmentada_supera_a_precio_plano():
+    """El juego debe premiar el revenue management: precio por segmento + AU creciente."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from engine.demand import _FACTOR_NEGOCIO_DIA, _FACTOR_NEGOCIO_FRANJA
+    from run_game import obtener_estado_acumulado_previo, extraer_celdas_detalle
+    from domain.models import DiaSemana, SlotTarifario, Turno
+
+    def jugada(op, fn):
+        ent = [
+            {"horario": h.value, "slot": "UNICO", "dia_idx": d, "precio": int(round(fn(h.value, d)[0])), "au": fn(h.value, d)[1]}
+            for h in Turno for d in range(7) if (h.value, d) not in {("medio dia", 1), ("medio dia", 2), ("tarde", 5), ("Mañana", 6)}
+        ]
+        return {"operador": op.value, "precio_asiento": 8.0, "entradas": ent}
+
+    def plano(op, t, T):
+        return jugada(op, lambda h, d: (precio_referencia(h, d), 180))
+
+    def segmentado(op, t, T):
+        pm, au = (0.9, 80) if t / T <= 0.55 else (1.3, 180)
+        return jugada(op, lambda h, d: (precio_referencia(h, d) * pm * (1 + 0.5 * (_FACTOR_NEGOCIO_FRANJA[h] * _FACTOR_NEGOCIO_DIA[d] - 0.9)), au))
+
+    def partida(estrategia_ux):
+        hist, rev = [], 0.0
+        for t in range(1, 11):
+            ocup, _, _ = obtener_estado_acumulado_previo(hist)
+            js = {op: (estrategia_ux if op == Operador.UX else plano)(op, t, 10) for op in OPS}
+            est = simular_turno(js, t, ocup, total_turnos=10, demanda_base=800.0, semilla=7)
+            hist.append({"celdas_detalle": extraer_celdas_detalle(est)})
+            rev += sum(
+                est.resultados_actuales[Operador.UX][SlotTarifario.UNICO][d][h].rev_actual
+                for d in DiaSemana for h in Turno
+                if est.resultados_actuales[Operador.UX][SlotTarifario.UNICO].get(d, {}).get(h)
+            )
+        return rev - CalculadorCostesYBeneficio().costes_fijos_partida[Operador.UX]
+
+    assert partida(segmentado) > partida(plano) + 10_000
+
+
+# ---------------------------------------------------------------- informes finales
+def _historial_partida(estrategias=None, turnos=10):
+    from run_game import simular_partida_headless
+    return simular_partida_headless(total_turnos=turnos, estrategias=estrategias)
+
+
+def test_informes_cubren_a_todos_los_jugadores_y_al_admin():
+    from engine.debrief import generar_informes
+
+    inf = generar_informes(_historial_partida(), 10)
+    assert set(inf["jugadores"]) == {"UX", "FR", "U2", "VY"}
+    for op, texto in inf["jugadores"].items():
+        assert "Informe final" in texto and "Resultado" in texto
+    assert "Informe del Game Master" in inf["admin"]
+    assert all(nombre in inf["admin"] for nombre in ("Ryanair", "Vueling", "easyJet", "Air Europa"))
+
+
+def test_informe_detecta_estrategia_mala():
+    from engine.debrief import generar_informes
+
+    def barato_y_plano(op, t, T, ocup):
+        ent = [
+            {"horario": h, "slot": "UNICO", "dia_idx": d, "precio": 45, "au": 180}
+            for h in ("Mañana", "medio dia", "tarde") for d in range(7)
+            if (h, d) not in {("medio dia", 1), ("medio dia", 2), ("tarde", 5), ("Mañana", 6)}
+        ]
+        return {"operador": op.value, "precio_asiento": 0.0, "entradas": ent}
+
+    inf = generar_informes(_historial_partida({Operador.UX: barato_y_plano}), 10)
+    codigos = {h["codigo"] for h in inf["hallazgos"]["UX"] if h["tipo"] == "fallo"}
+    assert {"bajo_equilibrio", "precio_plano", "precio_estatico", "ancillaries_bajo"} <= codigos
+    assert "Posibles fallos" in inf["jugadores"]["UX"] and "Puntos de mejora" in inf["jugadores"]["UX"]
+
+
+def test_carga_llm_es_compacta():
+    import json
+    from engine.debrief import construir_carga_llm, generar_informes
+
+    carga = construir_carga_llm(generar_informes(_historial_partida(), 10))
+    assert len(json.dumps(carga, ensure_ascii=False)) < 3500  # unos 1.000 tokens para toda la sala
+
+
+def test_narrar_con_llm_sin_clave_o_con_error_no_rompe(monkeypatch):
+    import io, json, urllib.request
+    from engine.debrief import generar_informes, narrar_con_llm
+
+    inf = generar_informes(_historial_partida(), 10)
+    assert narrar_con_llm(inf, "")[0] is None
+
+    respuesta = {"content": [{"type": "text", "text": json.dumps({"UX": "a", "FR": "b", "U2": "c", "VY": "d", "admin": "e"})}],
+                 "usage": {"input_tokens": 900, "output_tokens": 300}}
+
+    class Falso(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Falso(json.dumps(respuesta).encode()))
+    narrativa, msg = narrar_con_llm(inf, "clave-falsa")
+    assert narrativa == {"UX": "a", "FR": "b", "U2": "c", "VY": "d", "admin": "e"} and "900" in msg
+
+    def falla(*a, **k):
+        raise urllib.error.URLError("sin red")
+    monkeypatch.setattr(urllib.request, "urlopen", falla)
+    assert narrar_con_llm(inf, "clave-falsa")[0] is None
+
+
+def test_temas_corporativos_completos():
+    from ui.themes import TEMAS, css_tema, svg_cola
+
+    assert set(TEMAS) == {"UX", "FR", "U2", "VY"}
+    assert len({t.primario for t in TEMAS.values()}) == 4
+    for c in TEMAS:
+        assert "<svg" in svg_cola(c) and TEMAS[c].primario in css_tema(c)

@@ -15,6 +15,7 @@ import streamlit as st
 
 from domain.models import CeldaJugada, DiaSemana, Operador, SlotTarifario, Turno
 from engine.costs_and_profit import CalculadorCostesYBeneficio, resumen_desde_historial
+from engine.debrief import MODELO_LLM_DEFECTO, NOMBRES as NOMBRES_AEROLINEA, generar_informes, narrar_con_llm
 from run_game import (
     BLOQUEADAS,
     CAPACIDAD_MAXIMA,
@@ -29,6 +30,7 @@ from run_game import (
     sanear_jugada_humana,
     simular_turno,
 )
+from ui.themes import PERFIL_TEXTO, cabecera_html, css_tema
 from ui.local_html_turn_ui import (
     BORDE_CELDA_OPERADOR,
     COLORES_OPERADOR,
@@ -223,11 +225,11 @@ def _ejecutar_turno_actual_locked(estado: dict[str, Any], forzar_ia_faltantes: b
     for op in OPERADORES_ORDEN:
         op_code = op.value
         if ia_ops.get(op_code, False):
-            jugadas_turno[op] = generar_jugada_ia(op, turno_actual, ocup_prev_op=ocup_prev.get(op_code))
+            jugadas_turno[op] = generar_jugada_ia(op, turno_actual, ocup_prev_op=ocup_prev.get(op_code), total_turnos=total_turnos)
         elif op_code in pendientes:
             jugadas_turno[op] = sanear_jugada_humana(pendientes[op_code])
         elif forzar_ia_faltantes:
-            jugadas_turno[op] = generar_jugada_ia(op, turno_actual, ocup_prev_op=ocup_prev.get(op_code))
+            jugadas_turno[op] = generar_jugada_ia(op, turno_actual, ocup_prev_op=ocup_prev.get(op_code), total_turnos=total_turnos)
         else:
             faltantes.append(op_code)
 
@@ -412,26 +414,26 @@ def render_resumen_evolucion(estado: dict[str, Any], mostrar_finanzas: bool = Tr
                 "Costes Totales": fmt_eur(det.coste_total),
                 "Beneficio Neto": fmt_eur(det.beneficio_neto),
             })
-        st.dataframe(pd.DataFrame(filas_res), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(filas_res), width="stretch", hide_index=True)
 
     col_a, col_b = st.columns(2)
     with col_a:
         st.markdown("**Evolución de Precios Medios Ofertados (€)**")
-        st.line_chart(dfs["precios_medios"], use_container_width=True)
-        st.dataframe(dfs["precios_medios"].style.format("{:.2f} €"), use_container_width=True)
+        st.line_chart(dfs["precios_medios"], width="stretch")
+        st.dataframe(dfs["precios_medios"].style.format("{:.2f} €"), width="stretch")
 
         st.markdown("**Evolución de Ingreso Total Acumulado (€)**")
-        st.line_chart(dfs["ingresos_acum"], use_container_width=True)
-        st.dataframe(dfs["ingresos_acum"].style.format("{:,.2f} €"), use_container_width=True)
+        st.line_chart(dfs["ingresos_acum"], width="stretch")
+        st.dataframe(dfs["ingresos_acum"].style.format("{:,.2f} €"), width="stretch")
 
     with col_b:
         st.markdown("**Evolución de Asientos Capturados por Turno (Pick Up)**")
-        st.bar_chart(dfs["asientos_turno"], use_container_width=True)
-        st.dataframe(dfs["asientos_turno"].style.format("{:d}"), use_container_width=True)
+        st.bar_chart(dfs["asientos_turno"], width="stretch")
+        st.dataframe(dfs["asientos_turno"].style.format("{:d}"), width="stretch")
 
         st.markdown("**Evolución de Ocupación Acumulada (%)**")
-        st.line_chart(dfs["ocupacion_acum"], use_container_width=True)
-        st.dataframe(dfs["ocupacion_acum"].style.format("{:.2f} %"), use_container_width=True)
+        st.line_chart(dfs["ocupacion_acum"], width="stretch")
+        st.dataframe(dfs["ocupacion_acum"].style.format("{:.2f} %"), width="stretch")
 
     with st.expander("Ver tabla completa turno a turno por compañía"):
         cols_ver = [
@@ -448,7 +450,79 @@ def render_resumen_evolucion(estado: dict[str, Any], mostrar_finanzas: bool = Tr
         ]
         if mostrar_finanzas:
             cols_ver += ["Costes Acumulados (€)", "Beneficio Acumulado (€)"]
-        st.dataframe(df_full[cols_ver], use_container_width=True, hide_index=True)
+        st.dataframe(df_full[cols_ver], width="stretch", hide_index=True)
+
+
+def asegurar_informes(estado: dict[str, Any]) -> dict[str, Any] | None:
+    """Genera (una sola vez) los informes finales cuando la partida termina. Coste de tokens: cero."""
+    if not estado.get("finalizada") or not estado.get("historial"):
+        return estado.get("informes")
+    if estado.get("informes"):
+        return estado["informes"]
+    with FILE_LOCK:
+        fresco = cargar_estado()
+        if fresco.get("finalizada") and not fresco.get("informes"):
+            fresco["informes"] = generar_informes(fresco["historial"], int(fresco.get("total_turnos", 10)))
+            guardar_estado(fresco)
+        estado["informes"] = fresco.get("informes")
+    return estado.get("informes")
+
+
+def render_informe_jugador(estado: dict[str, Any], op: Operador) -> None:
+    informes = asegurar_informes(estado)
+    if not informes:
+        return
+    st.markdown("## Tu informe final")
+    narrativa = (informes.get("narrativa_ia") or {}).get(op.value)
+    with st.container(border=True):
+        st.markdown(informes["jugadores"][op.value])
+    if narrativa:
+        with st.expander("Resumen redactado por IA", expanded=True):
+            st.markdown(narrativa)
+
+
+def render_informes_admin(estado: dict[str, Any]) -> None:
+    informes = asegurar_informes(estado)
+    if not informes:
+        return
+    st.markdown("## Informes finales")
+    with st.container(border=True):
+        st.markdown(informes["admin"])
+
+    todo_md = "\n\n---\n\n".join([informes["admin"]] + [informes["jugadores"][o.value] for o in OPERADORES_ORDEN])
+    c1, c2 = st.columns([1, 2])
+    with c1:
+        st.download_button("Descargar todos los informes (.md)", data=todo_md, file_name="informes_revman.md", mime="text/markdown", width="stretch")
+    with c2:
+        api_key = _leer_secreto_o_env("REVMAN_ANTHROPIC_API_KEY", "") or _leer_secreto_o_env("ANTHROPIC_API_KEY", "")
+        if api_key:
+            if st.button("Redactar con IA (1 llamada para toda la sala)", width="stretch"):
+                modelo = _leer_secreto_o_env("REVMAN_LLM_MODEL", MODELO_LLM_DEFECTO)
+                with st.spinner("Redactando informes..."):
+                    narrativa, msg = narrar_con_llm(informes, api_key, modelo)
+                if narrativa:
+                    with FILE_LOCK:
+                        fresco = cargar_estado()
+                        if fresco.get("informes"):
+                            fresco["informes"]["narrativa_ia"] = narrativa
+                            guardar_estado(fresco)
+                    st.success(msg)
+                    st.rerun()
+                else:
+                    st.warning(msg)
+        else:
+            st.caption("Opcional: define REVMAN_ANTHROPIC_API_KEY para que un modelo pequeño redacte los informes (1 llamada).")
+
+    narr = informes.get("narrativa_ia") or {}
+    if narr.get("admin"):
+        with st.expander("Resumen del admin redactado por IA", expanded=True):
+            st.markdown(narr["admin"])
+    for op in OPERADORES_ORDEN:
+        with st.expander(f"Informe de {NOMBRES_AEROLINEA[op.value]} ({op.value})"):
+            st.markdown(informes["jugadores"][op.value])
+            if narr.get(op.value):
+                st.markdown("**Redactado por IA:**")
+                st.markdown(narr[op.value])
 
 
 def render_vista_gamemaster(estado: dict[str, Any]) -> None:
@@ -467,12 +541,12 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
                 data=json.dumps(estado, indent=2, ensure_ascii=False),
                 file_name=nombre_archivo,
                 mime="application/json",
-                use_container_width=True,
+                width="stretch",
             )
         with b_up:
             archivo_subido = st.file_uploader("Cargar archivo de backup (.json)", type=["json"], key="uploader_backup_gm")
             if archivo_subido is not None:
-                if st.button("Restaurar partida desde archivo", type="primary", use_container_width=True):
+                if st.button("Restaurar partida desde archivo", type="primary", width="stretch"):
                     try:
                         contenido = json.loads(archivo_subido.read().decode("utf-8"))
                         ok, msg, estado_restaurado = validar_estructura_estado(contenido)
@@ -511,7 +585,7 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
 
         b_save, b_reset = st.columns(2)
         with b_save:
-            if st.button("Guardar configuración de sala", use_container_width=True):
+            if st.button("Guardar configuración de sala", width="stretch"):
                 with FILE_LOCK:
                     estado = cargar_estado()
                     estado["total_turnos"] = int(nuevo_total)
@@ -523,7 +597,7 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
                 st.success("Configuración guardada.")
                 st.rerun()
         with b_reset:
-            if st.button("Reiniciar partida desde Turno 1", type="secondary", use_container_width=True):
+            if st.button("Reiniciar partida desde Turno 1", type="secondary", width="stretch"):
                 nuevo_est = _estado_inicial()
                 nuevo_est["total_turnos"] = int(nuevo_total)
                 nuevo_est["demanda_base"] = float(nueva_demanda)
@@ -556,7 +630,7 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
                 elif enviado:
                     hora = pendientes[op_c].get("enviado_en", "Recibido")
                     st.success(f"Enviado ({hora})")
-                    if st.button(f"Desbloquear {op_c}", key=f"unlock_{op_c}", use_container_width=True):
+                    if st.button(f"Desbloquear {op_c}", key=f"unlock_{op_c}", width="stretch"):
                         with FILE_LOCK:
                             fresco = cargar_estado()
                             fresco.get("jugadas_pendientes", {}).pop(op_c, None)
@@ -569,7 +643,7 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
         with col_exec1:
             forzar_ia = st.checkbox("Completar operadores pendientes con IA si faltan", value=False)
         with col_exec2:
-            if st.button(f"Ejecutar Turno {turno_act}", type="primary", use_container_width=True):
+            if st.button(f"Ejecutar Turno {turno_act}", type="primary", width="stretch"):
                 ok, msg = ejecutar_turno_actual(estado, forzar_ia_faltantes=forzar_ia)
                 if ok:
                     st.success(msg)
@@ -578,8 +652,12 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
                 else:
                     st.error(msg)
         with col_exec3:
-            if st.button("Refrescar", use_container_width=True):
+            if st.button("Refrescar", width="stretch"):
                 st.rerun()
+
+    if estado.get("finalizada"):
+        st.divider()
+        render_informes_admin(estado)
 
     st.divider()
     render_resumen_evolucion(estado, mostrar_finanzas=True)
@@ -597,18 +675,13 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
     finalizada = bool(estado.get("finalizada", False))
     historial = estado.get("historial", [])
 
-    st.markdown(
-        f"""
-        <div style="border-bottom:3px solid {color_op};padding-bottom:10px;margin-bottom:14px;display:flex;align-items:center;gap:12px;">
-          <span style="background:{color_op};color:{color_txt};font-weight:800;padding:5px 14px;border-radius:999px;font-size:15px;">{op_code}</span>
-          <span style="font-size:22px;font-weight:700;">{"Partida Finalizada (" + str(total_t) + " Turnos)" if finalizada else f"Turno {turno_act} de {total_t}"}</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    titulo = f"Partida finalizada ({total_t} turnos)" if finalizada else f"Turno {turno_act} de {total_t}"
+    st.markdown(css_tema(op_code) + cabecera_html(op_code, titulo, PERFIL_TEXTO[op_code]), unsafe_allow_html=True)
 
     if finalizada:
-        st.success("El Game Master ha cerrado todos los turnos. Aquí tienes el resumen final y la evolución completa de todas las compañías:")
+        st.success("El Game Master ha cerrado todos los turnos. Aquí tienes tu informe y la evolución completa de todas las compañías:")
+        render_informe_jugador(estado, op)
+        st.divider()
         render_resumen_evolucion(estado, mostrar_finanzas=True)
         return
 
@@ -641,7 +714,7 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
             with cu3:
                 st.write("")
                 st.write("")
-                if st.button("Rellenar matriz", key=f"fill_{op_code}_{turno_act}", use_container_width=True):
+                if st.button("Rellenar matriz", key=f"fill_{op_code}_{turno_act}", width="stretch"):
                     for h in HORARIOS_LISTA:
                         for d_idx, _ in enumerate(DIAS_LISTA):
                             if (h.value, d_idx) not in BLOQUEADAS:
@@ -748,7 +821,7 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                                 "au": int(au_in),
                             })
 
-            enviado_btn = st.form_submit_button(f"Enviar jugada Turno {turno_act}", type="primary", use_container_width=True)
+            enviado_btn = st.form_submit_button(f"Enviar jugada Turno {turno_act}", type="primary", width="stretch")
             if enviado_btn:
                 jugada_clean = sanear_jugada_humana({
                     "operador": op_code,
@@ -844,7 +917,7 @@ def main() -> None:
             ["Game Master (Ejecutor)", "UX", "FR", "U2", "VY"],
         )
         pin_ingresado = st.text_input("PIN de acceso", type="password")
-        if st.button("Actualizar vista", use_container_width=True):
+        if st.button("Actualizar vista", width="stretch"):
             st.rerun()
 
     if rol_elegido == "Game Master (Ejecutor)":
@@ -862,6 +935,7 @@ def main() -> None:
         render_vista_gamemaster(estado)
     else:
         op = Operador(rol_elegido)
+        st.markdown(css_tema(op.value), unsafe_allow_html=True)
         pin_esperado = str(estado.get("pins", {}).get(op.value, ""))
         if not pin_correcto(pin_ingresado, pin_esperado):
             st.warning(f"Introduce el PIN de **{op.value}** en la barra lateral para acceder a tu tablero.")

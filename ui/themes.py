@@ -1,0 +1,132 @@
+"""Identidad visual de cada aerolínea: colores corporativos aproximados y cola (tail fin) en SVG.
+
+Las colas son dibujos geométricos propios, inspirados en la librea de cada compañía; no son
+logotipos oficiales. Los colores son aproximaciones de la paleta corporativa.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class TemaAerolinea:
+    codigo: str
+    nombre: str
+    primario: str      # color de marca principal (botones, cabeceras)
+    secundario: str    # color de acento
+    texto_sobre_primario: str
+    fondo_suave: str   # fondo de celdas / avisos
+    borde_suave: str
+    oscuro: str        # texto de títulos
+
+
+TEMAS: dict[str, TemaAerolinea] = {
+    # Air Europa: azul marino + azul cielo
+    "UX": TemaAerolinea("UX", "Air Europa", "#0A2A66", "#00A3E0", "#FFFFFF", "#EAF4FB", "#9CCBEA", "#0A2A66"),
+    # Ryanair: azul real + amarillo
+    "FR": TemaAerolinea("FR", "Ryanair", "#073590", "#F1C933", "#FFFFFF", "#EEF2FB", "#A9BCE8", "#073590"),
+    # easyJet: naranja + gris carbón
+    "U2": TemaAerolinea("U2", "easyJet", "#FF6600", "#333333", "#FFFFFF", "#FFF3EA", "#FFC299", "#7A3000"),
+    # Vueling: amarillo + gris
+    "VY": TemaAerolinea("VY", "Vueling", "#FFCC00", "#58595B", "#2B2B2B", "#FFFBE6", "#FFE680", "#58595B"),
+}
+
+PERFIL_TEXTO = {
+    "UX": "Aerolínea de servicio completo: gana en negocio, pero su estructura de costes exige yield alto.",
+    "FR": "Ultra low cost: costes mínimos, domina el ocio sensible al precio; poca tracción en negocio.",
+    "U2": "Low cost de red con producto intermedio: equilibrio entre ocio y negocio, márgenes ajustados.",
+    "VY": "Low cost con identidad propia: buen equilibrio coste/producto y tracción en negocio de corta distancia.",
+}
+
+
+def tema(op_code: str) -> TemaAerolinea:
+    return TEMAS[str(op_code)]
+
+
+def svg_cola(op_code: str, ancho: int = 64) -> str:
+    """Cola de avión estilizada con la librea (colores y motivo) de la compañía."""
+    t = tema(op_code)
+    alto = int(ancho * 1.25)
+    # Silueta de deriva vertical (fin) y motivo propio de cada compañía
+    fin = "M8 98 L8 94 L34 8 Q36 4 40 4 L52 4 Q56 4 55 9 L40 98 Z"
+    motivos = {
+        # UX: gran trazo curvo celeste
+        "UX": f'<path d="M8 80 Q30 62 50 22 L56 22 Q40 66 8 92 Z" fill="{t.secundario}"/>',
+        # FR: sol amarillo sobre fondo azul
+        "FR": f'<circle cx="34" cy="44" r="11" fill="{t.secundario}"/>',
+        # U2: franja blanca diagonal
+        "U2": '<path d="M12 70 L48 14 L54 14 L18 78 Z" fill="#FFFFFF" opacity="0.95"/>',
+        # VY: banda gris inferior
+        "VY": f'<path d="M8 74 L30 74 L25 98 L8 98 Z" fill="{t.secundario}"/>',
+    }
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{ancho}" height="{alto}" viewBox="0 0 64 104" '
+        f'role="img" aria-label="Cola {t.nombre}">'
+        f'<defs><clipPath id="cola_{t.codigo}"><path d="{fin}"/></clipPath></defs>'
+        f'<path d="{fin}" fill="{t.primario}"/>'
+        f'<g clip-path="url(#cola_{t.codigo})">{motivos[op_code]}</g>'
+        f'<rect x="2" y="98" width="52" height="3" rx="1.5" fill="{t.secundario}" opacity="0.55"/>'
+        f"</svg>"
+    )
+
+
+def cabecera_html(op_code: str, titulo: str, subtitulo: str = "") -> str:
+    t = tema(op_code)
+    sub = f'<div style="font-size:13px;opacity:.9;margin-top:2px;">{subtitulo}</div>' if subtitulo else ""
+    return f"""
+    <div class="rm-banner">
+      <div class="rm-banner-tail">{svg_cola(op_code, 54)}</div>
+      <div>
+        <div class="rm-banner-kicker">{t.nombre} · {t.codigo}</div>
+        <div class="rm-banner-title">{titulo}</div>
+        {sub}
+      </div>
+    </div>
+    """
+
+
+def css_tema(op_code: str) -> str:
+    """CSS que recolorea la interfaz de Streamlit con la identidad de la compañía."""
+    t = tema(op_code)
+    return f"""
+    <style>
+      :root {{
+        --rm-primary: {t.primario};
+        --rm-accent: {t.secundario};
+        --rm-on-primary: {t.texto_sobre_primario};
+        --rm-soft: {t.fondo_suave};
+        --rm-border: {t.borde_suave};
+        --rm-dark: {t.oscuro};
+      }}
+      .rm-banner {{
+        display:flex; align-items:center; gap:16px;
+        background: linear-gradient(100deg, var(--rm-primary) 0%, var(--rm-primary) 62%, var(--rm-accent) 160%);
+        color: var(--rm-on-primary); padding: 12px 20px; border-radius: 14px; margin-bottom: 14px;
+        border-bottom: 4px solid var(--rm-accent);
+      }}
+      .rm-banner-tail {{ background: rgba(255,255,255,.92); border-radius: 12px; padding: 6px 10px 2px 10px; line-height:0; }}
+      .rm-banner-kicker {{ font-size: 12px; letter-spacing: .12em; text-transform: uppercase; opacity:.85; font-weight:700; }}
+      .rm-banner-title {{ font-size: 24px; font-weight: 800; line-height: 1.15; }}
+      .rm-card {{ background: var(--rm-soft); border: 1px solid var(--rm-border); border-left: 5px solid var(--rm-primary);
+                  border-radius: 10px; padding: 12px 16px; margin: 8px 0 12px 0; color:#1f2937; }}
+      .rm-card h4 {{ margin: 0 0 6px 0; color: var(--rm-dark); }}
+      .rm-card ul {{ margin: 4px 0 4px 18px; padding: 0; }}
+      .rm-tag {{ display:inline-block; background: var(--rm-primary); color: var(--rm-on-primary);
+                 border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 700; margin-right: 6px; }}
+      /* Botones principales y de formulario */
+      .stButton > button[kind="primary"], .stFormSubmitButton > button, .stDownloadButton > button[kind="primary"] {{
+        background: var(--rm-primary) !important; color: var(--rm-on-primary) !important;
+        border: 2px solid var(--rm-accent) !important; font-weight: 700;
+      }}
+      .stButton > button[kind="primary"]:hover, .stFormSubmitButton > button:hover {{
+        filter: brightness(1.08); border-color: var(--rm-primary) !important;
+      }}
+      /* Pestañas, enlaces y cabeceras */
+      button[data-baseweb="tab"][aria-selected="true"] {{ color: var(--rm-dark) !important; }}
+      div[data-baseweb="tab-highlight"] {{ background-color: var(--rm-accent) !important; height: 3px; }}
+      [data-testid="stExpander"] summary {{ border-left: 4px solid var(--rm-primary); }}
+      h1, h2, h3 {{ color: var(--rm-dark); }}
+      [data-testid="stMetricValue"] {{ color: var(--rm-dark); }}
+      div[data-testid="stSidebar"] {{ border-right: 4px solid var(--rm-primary); }}
+    </style>
+    """

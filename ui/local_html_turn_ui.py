@@ -5,33 +5,13 @@ from typing import Optional
 
 from domain.models import DiaSemana, Operador, SlotTarifario, Turno
 
-COLORES_OPERADOR: dict[str, str] = {
-    "UX": "#00b0f0",
-    "FR": "#4f81bd",
-    "VY": "#ffc000",
-    "U2": "#64748b",
-}
+from ui.themes import TEMAS  # noqa: E402
 
-TEXTO_SOBRE_COLOR: dict[str, str] = {
-    "UX": "#ffffff",
-    "FR": "#ffffff",
-    "VY": "#0f172a",
-    "U2": "#ffffff",
-}
-
-FONDO_CELDA_OPERADOR: dict[str, str] = {
-    "UX": "#f0f9ff",
-    "FR": "#eff6ff",
-    "VY": "#fefce8",
-    "U2": "#f8fafc",
-}
-
-BORDE_CELDA_OPERADOR: dict[str, str] = {
-    "UX": "#7dd3fc",
-    "FR": "#93c5fd",
-    "VY": "#fde047",
-    "U2": "#cbd5e1",
-}
+# Colores corporativos por aerolínea (ver ui/themes.py)
+COLORES_OPERADOR: dict[str, str] = {c: t.primario for c, t in TEMAS.items()}
+TEXTO_SOBRE_COLOR: dict[str, str] = {c: t.texto_sobre_primario for c, t in TEMAS.items()}
+FONDO_CELDA_OPERADOR: dict[str, str] = {c: t.fondo_suave for c, t in TEMAS.items()}
+BORDE_CELDA_OPERADOR: dict[str, str] = {c: t.borde_suave for c, t in TEMAS.items()}
 
 
 def _fmt_num(valor: float | int) -> str:

@@ -34,10 +34,41 @@ que está en `.gitignore`.
 
 1. Cada jugador envía su jugada (las compañías controladas por IA se generan solas).
 2. El Game Master pulsa **Ejecutar turno**.
-3. La demanda de cada celda se reparte entre compañías según `calidad / precio^2,4`, respetando
-   AU y plazas libres. La demanda que una compañía no puede absorber se **redistribuye** entre las demás.
+3. La demanda de cada celda (franja × día) se calcula con el **modelo v2** (`engine/demand.py`):
+   - Dos segmentos: **ocio** (sensible al precio, reserva pronto) y **negocio** (poco sensible, reserva tarde,
+     valora la calidad; pesa más en mañanas laborables y vuelos de jueves/viernes).
+   - Atractivo de cada compañía = calidad por segmento × `exp(-β·(precio efectivo / precio de referencia − 1))`.
+     El precio efectivo incluye el precio de asiento (ancillaries).
+   - **Opción exterior** (tren, coche, no viajar): si todos suben precios, el mercado se contrae.
+   - La demanda que una compañía no puede atender (AU o avión lleno) solo se **recaptura en parte** (45 %).
+   - Ruido de demanda reproducible (±7 %) con la semilla de la partida.
 4. Los **costes** de la partida (CASK × 1.200 km × 180 plazas × 17 slots) se imputan a partes iguales
    entre los turnos; el resumen y las tablas turno a turno suman siempre lo mismo.
+
+Lección que debe emerger: segmentar precios por celda, limitar el AU al principio, proteger inventario
+para el negocio tardío y subir precio al acercarse la salida supera a un precio plano.
+
+## Identidad visual por aerolínea
+
+Cada jugador ve su pantalla con los **colores corporativos** y una **cola de avión** estilizada
+(`ui/themes.py`): Air Europa (azul marino y celeste), Ryanair (azul y amarillo), easyJet (naranja) y
+Vueling (amarillo y gris). Las colas son dibujos propios inspirados en la librea, no logotipos oficiales.
+
+## Informes finales
+
+Al terminar el último turno (10 por defecto) se generan automáticamente:
+
+- **Un informe por jugador:** resultado y posición, qué ocurrió, posibles fallos y puntos de mejora.
+- **Un informe para el Game Master:** ranking, resumen por jugador y errores comunes para comentar en clase.
+
+El análisis es **determinista y no consume tokens** (`engine/debrief.py`): métricas, comparación con el
+mercado y detección de patrones (venta barata demasiado pronto, precio estático o plano, demanda rechazada
+por AU, celdas flojas, ancillaries, etc.).
+
+**Redacción opcional con IA (muy barata):** si defines `REVMAN_ANTHROPIC_API_KEY`, el Game Master verá el
+botón *Redactar con IA*. Hace **una sola llamada para toda la sala** (modelo pequeño, ≈1.000 tokens de entrada y
+≈700 de salida, solo KPIs y códigos de hallazgo) y guarda el resultado; no se vuelve a llamar. Modelo
+configurable con `REVMAN_LLM_MODEL` (por defecto `claude-haiku-5-5`).
 
 ## Backups
 
@@ -57,5 +88,8 @@ python -m pytest
 - `run_game.py` — motor de simulación y modo local.
 - `domain/models.py` — modelos de datos.
 - `engine/costs_and_profit.py` — costes y beneficio.
+- `engine/demand.py` — modelo de demanda v2 (segmentos, opción exterior, recaptura).
+- `engine/debrief.py` — informes finales (y redacción opcional con IA).
+- `ui/themes.py` — colores corporativos y colas por aerolínea.
 - `ui/local_html_turn_ui.py` — interfaz HTML del modo local.
 - `tests/` — tests del motor.

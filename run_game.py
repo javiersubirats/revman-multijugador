@@ -15,21 +15,15 @@ from domain.models import CeldaJugada, DiaSemana, EstadoTurno, Operador, Resulta
 from engine.costs_and_profit import CalculadorCostesYBeneficio
 from ui.local_html_turn_ui import GeneradorInterfazTurnoLocal
 
-CAPACIDAD_MAXIMA = 180
-BLOQUEADAS: set[tuple[str, int]] = {
-    ("medio dia", 1),
-    ("medio dia", 2),
-    ("tarde", 5),
-    ("Mañana", 6),
-}
-
-# Distribuciones por franja horaria y día de la semana (DOW: 0=Lun .. 6=Dom)
-DISTRIBUCIONES_DOW_TURNO: dict[str, list[float]] = {
-    "Mañana": [1.05, 0.85, 0.88, 1.00, 1.25, 0.95, 0.00],
-    "medio dia": [0.85, 0.00, 0.00, 0.90, 1.05, 0.95, 1.15],
-    "tarde": [1.00, 0.90, 0.92, 1.10, 1.45, 0.00, 1.35],
-}
-DEMANDA_BASE_DEFAULT = 2400.0
+from engine.demand import (  # noqa: E402  (modelo de demanda v2; se reexportan por compatibilidad)
+    BLOQUEADAS,
+    CAPACIDAD_MAXIMA,
+    DEMANDA_BASE_DEFAULT,
+    DEMANDA_BASE_LEGACY_MIN,
+    DISTRIBUCIONES_DOW_TURNO,
+    asignar_demanda_celda,
+    repartir_demanda,
+)
 
 
 def fmt_es(valor: float | int) -> str:
@@ -45,65 +39,57 @@ def fmt_precio_entero_eur(valor: float | int) -> str:
     return f"{n:,}".replace(",", ".") + " €"
 
 
-def _curva_acumulada_turno(turno: int, total_turnos: int) -> float:
-    if total_turnos <= 1:
-        return 1.0
-    progreso = min(1.0, max(0.0, turno / total_turnos))
-    k = 7.0
-    raw = 1.0 / (1.0 + math.exp(-k * (progreso - 0.55)))
-    p0 = 1.0 / (1.0 + math.exp(-k * (0.0 - 0.55)))
-    p1 = 1.0 / (1.0 + math.exp(-k * (1.0 - 0.55)))
-    return max(0.0, min(1.0, (raw - p0) / (p1 - p0)))
+# Personalidad comercial de cada compañía controlada por la IA.
+# mult: nivel de precio vs. referencia | amp: cuánto sube el precio en celdas de negocio
+# au_ini / au_fin: límite de venta al inicio / al final del horizonte | asiento: precio de asiento
+PERFILES_IA: dict[Operador, dict[str, float]] = {
+    Operador.FR: {"mult": 0.85, "amp": 0.25, "au_ini": 140, "au_fin": 180, "asiento": 12.0},
+    Operador.U2: {"mult": 0.98, "amp": 0.40, "au_ini": 110, "au_fin": 170, "asiento": 9.0},
+    Operador.VY: {"mult": 1.00, "amp": 0.40, "au_ini": 100, "au_fin": 170, "asiento": 8.0},
+    Operador.UX: {"mult": 1.05, "amp": 0.55, "au_ini": 80, "au_fin": 160, "asiento": 7.0},
+}
 
 
-def demanda_incremental_celda(
-    h_val: str,
-    d_idx: int,
-    numero_turno: int,
-    total_turnos: int,
-    demanda_base: float = DEMANDA_BASE_DEFAULT,
-) -> int:
-    if (h_val, d_idx) in BLOQUEADAS:
-        return 0
-    peso_celda = DISTRIBUCIONES_DOW_TURNO.get(h_val, [1.0] * 7)[d_idx]
-    if peso_celda <= 0.0:
-        return 0
+def generar_jugada_ia(
+    op: Operador,
+    turno: int,
+    ocup_prev_op: dict[str, list[int]] | None = None,
+    total_turnos: int = 10,
+) -> dict:
+    """Jugada de la IA: precio de referencia × personalidad × curva de reservas × ocupación acumulada."""
+    from engine.demand import _FACTOR_NEGOCIO_DIA, _FACTOR_NEGOCIO_FRANJA, precio_referencia
 
-    demanda_total_horizonte = float(demanda_base) * peso_celda
-    curva_actual = _curva_acumulada_turno(numero_turno, total_turnos)
-    curva_anterior = _curva_acumulada_turno(max(0, numero_turno - 1), total_turnos)
-    delta_curva = max(0.0, curva_actual - curva_anterior)
-    return max(0, round(demanda_total_horizonte * delta_curva))
-
-
-def generar_jugada_ia(op: Operador, turno: int, ocup_prev_op: dict[str, list[int]] | None = None) -> dict:
-    perfiles = {
-        Operador.FR: {"precio": 58, "au": 160, "asiento": 12.0},
-        Operador.U2: {"precio": 68, "au": 150, "asiento": 10.0},
-        Operador.VY: {"precio": 74, "au": 140, "asiento": 9.0},
-        Operador.UX: {"precio": 78, "au": 130, "asiento": 8.0},
-    }
-    p = perfiles[op]
+    p = PERFILES_IA[op]
+    progreso = min(1.0, max(0.0, turno / max(1, total_turnos)))
+    # reservas tempranas: algo por debajo de la referencia; tardías (negocio): bastante por encima
+    rampa = 0.92 + 0.40 * progreso ** 1.5
+    au_val = int(round(p["au_ini"] + (p["au_fin"] - p["au_ini"]) * progreso))
     entradas = []
     for h in Turno:
-        mult_h = 1.15 if h == Turno.TARDE else (1.05 if h == Turno.MANANA else 0.95)
         for s in SlotTarifario:
             for d_idx, _ in enumerate(DiaSemana):
                 if (h.value, d_idx) in BLOQUEADAS:
                     continue
-                mult_d = 1.20 if d_idx in (4, 6) else (0.90 if d_idx in (1, 2) else 1.0)
+                negocio = _FACTOR_NEGOCIO_FRANJA[h.value] * _FACTOR_NEGOCIO_DIA[d_idx]
                 ocup_celda = 0
                 if ocup_prev_op and h.value in ocup_prev_op and d_idx < len(ocup_prev_op[h.value]):
                     ocup_celda = int(ocup_prev_op[h.value][d_idx])
-                factor_ocup = 1.0 + 0.15 * (ocup_celda / CAPACIDAD_MAXIMA) + 0.03 * max(0, turno - 1)
-                precio = max(0, int(round(p["precio"] * mult_h * mult_d * factor_ocup * random.uniform(0.96, 1.04))))
-                au_val = min(CAPACIDAD_MAXIMA, max(1, int(p["au"])))
+                lf = ocup_celda / CAPACIDAD_MAXIMA
+                ajuste_ocup = 1.0 + (0.12 if lf > 0.70 else (-0.08 if (lf < 0.35 and progreso > 0.5) else 0.0))
+                precio = (
+                    precio_referencia(h.value, d_idx)
+                    * p["mult"]
+                    * (1.0 + p["amp"] * (negocio - 0.9))
+                    * rampa
+                    * ajuste_ocup
+                    * random.uniform(0.97, 1.03)
+                )
                 entradas.append({
                     "horario": h.value,
                     "slot": s.value,
                     "dia_idx": d_idx,
-                    "precio": precio,
-                    "au": au_val,
+                    "precio": max(1, int(round(precio))),
+                    "au": min(CAPACIDAD_MAXIMA, max(1, au_val)),
                 })
     return {"operador": op.value, "turno": turno, "precio_asiento": p["asiento"], "entradas": entradas}
 
@@ -181,62 +167,13 @@ def obtener_estado_acumulado_previo(
     return ocup_prev, rev_tiquet_prev, rev_actual_prev
 
 
-def repartir_demanda(
-    demanda: int,
-    pesos: dict[Operador, float],
-    capacidades: dict[Operador, int],
-) -> dict[Operador, int]:
-    """Reparte ``demanda`` entre operadores según ``pesos`` respetando sus capacidades.
-
-    - La demanda que un operador no puede absorber (AU o avión lleno) se redistribuye
-      entre los demás en proporción a sus pesos (no se pierde).
-    - El redondeo usa el método del mayor resto: no depende del orden de los operadores.
-    - Es determinista (los empates se resuelven por peso y luego por orden del enum).
-    """
-    asignado: dict[Operador, int] = {op: 0 for op in pesos}
-    restante = max(0, int(demanda))
-    activos = [op for op in pesos if capacidades.get(op, 0) > 0 and pesos[op] > 0]
-
-    # 1) Los operadores cuyo cupo es menor que su cuota ideal se llenan y salen del reparto.
-    while restante > 0 and activos:
-        total_w = sum(pesos[o] for o in activos)
-        saturados = [o for o in activos if restante * pesos[o] / total_w >= capacidades[o] - asignado[o]]
-        if not saturados:
-            break
-        for o in saturados:
-            libre = capacidades[o] - asignado[o]
-            asignado[o] += libre
-            restante -= libre
-        activos = [o for o in activos if o not in saturados]
-
-    # 2) Reparto del resto entre los no saturados: parte entera + mayor resto.
-    if restante > 0 and activos:
-        total_w = sum(pesos[o] for o in activos)
-        ideal = {o: restante * pesos[o] / total_w for o in activos}
-        base = {o: min(int(ideal[o]), capacidades[o] - asignado[o]) for o in activos}
-        for o in activos:
-            asignado[o] += base[o]
-        sobrante = restante - sum(base.values())
-        orden = sorted(
-            activos,
-            key=lambda o: (-(ideal[o] - int(ideal[o])), -pesos[o], list(Operador).index(o)),
-        )
-        i = 0
-        while sobrante > 0 and any(asignado[o] < capacidades[o] for o in activos):
-            o = orden[i % len(orden)]
-            if asignado[o] < capacidades[o]:
-                asignado[o] += 1
-                sobrante -= 1
-            i += 1
-    return asignado
-
-
 def simular_turno(
     jugadas: dict[Operador, dict],
     numero_turno: int,
     ocup_prev: dict[str, dict[str, list[int]]],
     total_turnos: int = 3,
     demanda_base: float = DEMANDA_BASE_DEFAULT,
+    semilla: int = 2024,
 ) -> EstadoTurno:
     estado = EstadoTurno(numero_turno=numero_turno, turno_actual=Turno.MANANA)
     dias_lista = list(DiaSemana)
@@ -269,8 +206,8 @@ def simular_turno(
             estado.resultados_actuales[op][SlotTarifario.UNICO][d][h] = ResultadoCelda()
             estado.resultados_actuales[op][SlotTarifario.UNICO][d][h]._seat = seat_price  # type: ignore
 
-    calidad = {Operador.UX: 1.22, Operador.VY: 1.08, Operador.U2: 1.02, Operador.FR: 0.95}
-    elasticidad = 2.4
+    if demanda_base >= DEMANDA_BASE_LEGACY_MIN:  # estados guardados con la escala del modelo antiguo
+        demanda_base = DEMANDA_BASE_DEFAULT
 
     for h in Turno:
         h_val = h.value
@@ -278,35 +215,34 @@ def simular_turno(
             if (h_val, d_idx) in BLOQUEADAS:
                 continue
 
-            demanda_celda = demanda_incremental_celda(
-                h_val, d_idx, numero_turno, total_turnos, demanda_base=demanda_base
-            )
-
-            pesos = {}
-            capacidades = {}
+            precios, asientos, capacidades = {}, {}, {}
             for op in Operador:
                 celda = estado.jugada_actual[op][SlotTarifario.UNICO][d][h]
-                precio_eff = max(1, int(celda.precio))
-                pesos[op] = calidad[op] / (precio_eff ** elasticidad)
+                res = estado.resultados_actuales[op][SlotTarifario.UNICO][d][h]
+                precios[op] = max(0, int(celda.precio))
+                asientos[op] = getattr(res, "_seat", 0.0)
                 ya_ocupados = ocup_prev.get(op.value, {}).get(h_val, [0] * 7)[d_idx]
                 plazas_libres_avion = max(0, CAPACIDAD_MAXIMA - ya_ocupados)
-                capacidades[op] = min(celda.au, plazas_libres_avion)
+                capacidades[op] = min(celda.au, plazas_libres_avion) if celda.disponible else 0
 
-            reparto = repartir_demanda(demanda_celda, pesos, capacidades)
+            capturados, perdidos, _mercado = asignar_demanda_celda(
+                h_val, d_idx, numero_turno, total_turnos, demanda_base,
+                precios, asientos, capacidades, semilla=semilla,
+            )
 
             for op in Operador:
                 celda = estado.jugada_actual[op][SlotTarifario.UNICO][d][h]
                 res = estado.resultados_actuales[op][SlotTarifario.UNICO][d][h]
-                capturados = reparto[op]
-
-                seat_p = getattr(res, "_seat", 0.0)
-                rev_tiquet = round(capturados * int(celda.precio), 2)
-                rev_anc = round(capturados * seat_p * 0.65, 2)
-                res.asientos_capturados = capturados
+                n = capturados[op]
+                seat_p = asientos[op]
+                rev_tiquet = round(n * int(celda.precio), 2)
+                rev_anc = round(n * seat_p * 0.65, 2)
+                res.asientos_capturados = n
                 res.rev_tiquet = rev_tiquet
                 res.rev_ancillaries = rev_anc
                 res.rev_actual = round(rev_tiquet + rev_anc, 2)
-                res.au_restante = max(0, capacidades[op] - capturados)
+                res.au_restante = max(0, capacidades[op] - n)
+                res._perdida = int(perdidos[op])  # type: ignore[attr-defined]
 
     return estado
 
@@ -328,6 +264,7 @@ def extraer_celdas_detalle(estado: EstadoTurno) -> dict[str, dict[str, list[dict
                         "pickup": res.asientos_capturados,
                         "rev_tiquet": res.rev_tiquet,
                         "rev_actual": res.rev_actual,
+                        "perdida": int(getattr(res, "_perdida", 0)),
                     })
             detalle[op.value][h_val] = fila
     return detalle
@@ -457,6 +394,56 @@ def reconstruir_snapshots(historial: list[dict], factor_coste: float = 1.0) -> l
     return registros
 
 
+def simular_partida_headless(
+    total_turnos: int = 10,
+    demanda_base: float = DEMANDA_BASE_DEFAULT,
+    semilla: int = 2024,
+    estrategias: dict | None = None,
+) -> list[dict]:
+    """Simula una partida completa sin interfaz y devuelve un historial con el mismo formato que la app.
+
+    ``estrategias``: {Operador: callable(op, turno, total_turnos, ocup_prev_op) -> jugada}; las compañías
+    sin estrategia usan la IA por defecto. Útil para tests, calibración y partidas de práctica.
+    """
+    estrategias = estrategias or {}
+    calc = CalculadorCostesYBeneficio(capacidad_vuelo=CAPACIDAD_MAXIMA, coste_por_asiento_disponible=True)
+    costes_turno = calc.coste_turno(total_turnos)
+    historial: list[dict] = []
+    for turno in range(1, total_turnos + 1):
+        ocup_prev, _, _ = obtener_estado_acumulado_previo(historial)
+        random.seed(42 + turno)
+        jugadas = {}
+        for op in Operador:
+            if op in estrategias:
+                jugadas[op] = sanear_jugada_humana(estrategias[op](op, turno, total_turnos, ocup_prev[op.value]))
+            else:
+                jugadas[op] = generar_jugada_ia(op, turno, ocup_prev_op=ocup_prev[op.value], total_turnos=total_turnos)
+        est = simular_turno(jugadas, turno, ocup_prev, total_turnos=total_turnos, demanda_base=demanda_base, semilla=semilla)
+        cierre = calc.evaluar_partida_completa([RegistroSimple(est)], {})
+        slots = {
+            op.value: sum(1 for d in DiaSemana for h in Turno if est.jugada_actual[op][SlotTarifario.UNICO][d][h].disponible)
+            for op in Operador
+        }
+        operadores = {}
+        for op in Operador:
+            det = cierre.detalle_por_operador[op]
+            ing = round(float(det.rev_actual_total), 2)
+            operadores[op.value] = {
+                "asientos": int(det.asientos_totales),
+                "ingresos": ing,
+                "costes": float(costes_turno[op]),
+                "beneficio": round(ing - float(costes_turno[op]), 2),
+            }
+        historial.append({
+            "turno": turno,
+            "slots_operados": slots,
+            "operadores": operadores,
+            "jugadas_por_operador": {op.value: jugadas[op] for op in Operador},
+            "celdas_detalle": extraer_celdas_detalle(est),
+        })
+    return historial
+
+
 def resolver_ruta_jugada(jugada_arg: str | None, op_code: str) -> Path | None:
     if jugada_arg:
         return Path(jugada_arg).expanduser()
@@ -541,7 +528,7 @@ def main() -> int:
     jugadas = {op_humano: jugada_humana}
     for op in Operador:
         if op != op_humano:
-            jugadas[op] = generar_jugada_ia(op, turno_actual, ocup_prev_op=ocup_prev.get(op.value))
+            jugadas[op] = generar_jugada_ia(op, turno_actual, ocup_prev_op=ocup_prev.get(op.value), total_turnos=args.total_turnos)
 
     estado = simular_turno(
         jugadas,
