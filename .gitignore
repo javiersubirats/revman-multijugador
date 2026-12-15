@@ -5,3 +5,4 @@ __pycache__/
 salida_multijugador/
 salida_local/
 .streamlit/secrets.toml
+.DS_Store
