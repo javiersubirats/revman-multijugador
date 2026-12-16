@@ -1,3 +1,5 @@
+# Idea original: Francesc Paloma · Edición y desarrollo: Javier Subirats
+# Licencia: CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/)
 from __future__ import annotations
 
 from pathlib import Path
@@ -5,6 +7,7 @@ from typing import Optional
 
 from domain.models import DiaSemana, Operador, SlotTarifario, Turno
 
+from ui.credits import pie_html_estatico
 from ui.themes import TEMAS  # noqa: E402
 
 # Colores corporativos por aerolínea (ver ui/themes.py)
@@ -420,6 +423,7 @@ class GeneradorInterfazTurnoLocal:
       okBox.innerText = `Exportada jugada_{op_code}.json para el Turno {numero_turno} (${{entradas.length}} franjas).`;
     }}
   </script>
+{pie_html_estatico()}
 </body>
 </html>"""
 
@@ -489,6 +493,7 @@ class GeneradorInterfazTurnoLocal:
     <thead><tr><th>Turno</th><th>Compañía</th><th>Asientos</th><th>Ingresos</th><th>Costes</th><th>Beneficio</th></tr></thead>
     <tbody>{''.join(filas_turnos)}</tbody>
   </table>
+{pie_html_estatico()}
 </body>
 </html>"""
 

@@ -1,3 +1,5 @@
+# Idea original: Francesc Paloma · Edición y desarrollo: Javier Subirats
+# Licencia: CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/)
 from __future__ import annotations
 
 import hmac
@@ -30,6 +32,7 @@ from run_game import (
     sanear_jugada_humana,
     simular_turno,
 )
+from ui.credits import linea_texto, pie_html_streamlit
 from ui.themes import COLOR_GRAFICO, PERFIL_TEXTO, TEMAS, cabecera_html, chip_html, css_tema
 from ui.local_html_turn_ui import (
     BORDE_CELDA_OPERADOR,
@@ -523,7 +526,7 @@ def render_informes_admin(estado: dict[str, Any]) -> None:
     with st.container(border=True):
         st.markdown(informes["admin"])
 
-    todo_md = "\n\n---\n\n".join([informes["admin"]] + [informes["jugadores"][o.value] for o in OPERADORES_ORDEN])
+    todo_md = "\n\n---\n\n".join([informes["admin"]] + [informes["jugadores"][o.value] for o in OPERADORES_ORDEN]) + "\n\n---\n" + linea_texto() + "\n"
     c1, c2 = st.columns([1, 2])
     with c1:
         st.download_button("Descargar todos los informes (.md)", data=todo_md, file_name="informes_revman.md", mime="text/markdown", width="stretch")
@@ -936,6 +939,7 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
 
 def main() -> None:
     st.set_page_config(page_title="RevMan Multijugador", layout="wide")
+    st.markdown(pie_html_streamlit(), unsafe_allow_html=True)
     estado = cargar_estado()
 
     with st.sidebar:

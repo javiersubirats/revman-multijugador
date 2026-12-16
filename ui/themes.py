@@ -1,3 +1,5 @@
+# Idea original: Francesc Paloma · Edición y desarrollo: Javier Subirats
+# Licencia: CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/)
 """Identidad visual de cada aerolínea: colores corporativos aproximados y cola (tail fin) en SVG.
 
 Si hay una imagen en ``assets/colas/`` (UX.png, FR.png, ...) se usa la cola real; si no, una cola

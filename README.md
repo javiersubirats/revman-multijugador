@@ -95,3 +95,12 @@ python -m pytest
 - `ui/themes.py` — colores corporativos y colas por aerolínea.
 - `ui/local_html_turn_ui.py` — interfaz HTML del modo local.
 - `tests/` — tests del motor.
+
+## Autoría y licencia
+
+- **Idea original:** Francesc Paloma.
+- **Edición y desarrollo:** Javier Subirats.
+- **Licencia:** [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) (reconocimiento,
+  sin uso comercial y sin obra derivada). Consulta el archivo `LICENSE`.
+
+Los créditos aparecen en el pie de todas las pantallas (`ui/credits.py`) y en la cabecera de cada archivo de código.

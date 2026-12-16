@@ -1,3 +1,5 @@
+# Idea original: Francesc Paloma · Edición y desarrollo: Javier Subirats
+# Licencia: CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/)
 import sys
 from pathlib import Path
 
@@ -338,3 +340,40 @@ def test_colas_incluidas_en_el_repositorio():
         ruta = archivo_cola(codigo)
         assert ruta is not None and ruta.stat().st_size < 300_000
         assert "data:image/" in cola_html(codigo)
+
+
+# ---------------------------------------------------------------- créditos y licencia
+def test_todos_los_archivos_python_llevan_cabecera_de_autoria():
+    raiz = Path(__file__).resolve().parents[1]
+    for ruta in raiz.rglob("*.py"):
+        if ".git" in ruta.parts:
+            continue
+        cab = ruta.read_text(encoding="utf-8").splitlines()[:3]
+        texto = "\n".join(cab)
+        assert "Francesc Paloma" in texto and "Javier Subirats" in texto and "CC BY-NC-ND 4.0" in texto, ruta
+
+
+def test_pie_de_creditos_en_streamlit_y_en_html_estatico():
+    from ui.credits import linea_texto, pie_html_estatico, pie_html_streamlit
+
+    for html in (pie_html_streamlit(), pie_html_estatico()):
+        assert "Francesc Paloma" in html and "Javier Subirats" in html and "CC BY-NC-ND 4.0" in html
+    assert "creativecommons.org/licenses/by-nc-nd/4.0" in linea_texto()
+
+
+def test_paginas_html_locales_incluyen_el_pie():
+    from engine.costs_and_profit import resumen_desde_historial
+    from run_game import simular_partida_headless
+    from ui.local_html_turn_ui import GeneradorInterfazTurnoLocal
+
+    h = simular_partida_headless(total_turnos=3)
+    html = GeneradorInterfazTurnoLocal(capacidad_slot=180).generar_html_cierre_final(
+        Operador.UX, 3, h, resumen_desde_historial(h)
+    )
+    assert "Francesc Paloma" in html and "Javier Subirats" in html
+
+
+def test_licencia_incluida():
+    raiz = Path(__file__).resolve().parents[1]
+    texto = (raiz / "LICENSE").read_text(encoding="utf-8")
+    assert "CC BY-NC-ND 4.0" in texto and "Francesc Paloma" in texto and "Javier Subirats" in texto
