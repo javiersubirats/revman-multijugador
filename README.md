@@ -50,6 +50,14 @@ que está en `.gitignore`.
 Lección que debe emerger: segmentar precios por celda, limitar el AU al principio, proteger inventario
 para el negocio tardío y subir precio al acercarse la salida supera a un precio plano.
 
+## Instrucciones dentro de la app
+
+- **Game Master:** botón *Instrucciones completas* (guía de uso, conceptos, configuración, qué explicar a los jugadores y
+  problemas frecuentes) y descarga de la guía en `.md`.
+- **Jugadores:** en el turno 1 aparece desplegada una guía específica (qué hacer, cómo funciona el juego y qué esperar);
+  en los turnos siguientes queda disponible con el botón *Cómo se juega*.
+- Los textos están en `ui/instrucciones.py` y un test comprueba que las etiquetas citadas existen en la app.
+
 ## Identidad visual por aerolínea
 
 Cada jugador ve su pantalla con los **colores corporativos** y una **cola de avión** estilizada
@@ -93,6 +101,8 @@ python -m pytest
 - `engine/demand.py` — modelo de demanda v2 (segmentos, opción exterior, recaptura).
 - `engine/debrief.py` — informes finales (y redacción opcional con IA).
 - `ui/themes.py` — colores corporativos y colas por aerolínea.
+- `ui/instrucciones.py` — guías para el Game Master y para los jugadores.
+- `ui/credits.py` — créditos y licencia (pie de página).
 - `ui/local_html_turn_ui.py` — interfaz HTML del modo local.
 - `tests/` — tests del motor.
 

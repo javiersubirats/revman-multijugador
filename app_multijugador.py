@@ -33,6 +33,7 @@ from run_game import (
     simular_turno,
 )
 from ui.credits import linea_texto, pie_html_streamlit
+from ui.instrucciones import instrucciones_gm_md, instrucciones_jugador_md, resumen_turno1_md
 from ui.themes import COLOR_GRAFICO, PERFIL_TEXTO, TEMAS, cabecera_html, chip_html, css_tema
 from ui.local_html_turn_ui import (
     BORDE_CELDA_OPERADOR,
@@ -563,8 +564,30 @@ def render_informes_admin(estado: dict[str, Any]) -> None:
                 st.markdown(narr[op.value])
 
 
+@st.dialog("Guía completa del Game Master", width="large")
+def dialogo_guia_gm(total_turnos: int, demanda_base: float) -> None:
+    st.markdown(instrucciones_gm_md(total_turnos, demanda_base))
+
+
+@st.dialog("Cómo se juega", width="large")
+def dialogo_guia_jugador(op_code: str, total_turnos: int, turno1: bool) -> None:
+    st.markdown(instrucciones_jugador_md(op_code, total_turnos, turno1=turno1))
+
+
 def render_vista_gamemaster(estado: dict[str, Any]) -> None:
     st.markdown("## Panel del Game Master (Ejecutor)")
+    g1, g2, _g3 = st.columns([1.2, 1.2, 3])
+    with g1:
+        if st.button("📖 Instrucciones completas", key="abrir_guia_gm", type="primary", width="stretch"):
+            dialogo_guia_gm(int(estado.get("total_turnos", 10)), float(estado.get("demanda_base", DEMANDA_BASE_DEFAULT)))
+    with g2:
+        st.download_button(
+            "Descargar guía (.md)",
+            data=instrucciones_gm_md(int(estado.get("total_turnos", 10)), float(estado.get("demanda_base", DEMANDA_BASE_DEFAULT))),
+            file_name="guia_game_master_revman.md",
+            mime="text/markdown",
+            width="stretch",
+        )
 
     with st.expander("Backup y Restauración de Partida (Recomendado para pausas entre días)", expanded=False):
         st.caption(
@@ -719,6 +742,13 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
 
     ya_enviada = op_code in estado.get("jugadas_pendientes", {})
     jugada_base = obtener_ultima_jugada_operador(estado, op)
+
+    if turno_act == 1 and not ya_enviada:
+        st.info(resumen_turno1_md(op_code))
+        with st.expander("📖 Instrucciones del Turno 1: cómo funciona el juego y qué debes hacer (léelas antes de jugar)", expanded=True):
+            st.markdown(instrucciones_jugador_md(op_code, total_t, turno1=True))
+    elif st.button("📖 Cómo se juega (instrucciones)", key=f"guia_{op_code}_{turno_act}"):
+        dialogo_guia_jugador(op_code, total_t, turno_act == 1)
 
     if ya_enviada:
         st.info(

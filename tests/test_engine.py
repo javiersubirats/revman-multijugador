@@ -377,3 +377,39 @@ def test_licencia_incluida():
     raiz = Path(__file__).resolve().parents[1]
     texto = (raiz / "LICENSE").read_text(encoding="utf-8")
     assert "CC BY-NC-ND 4.0" in texto and "Francesc Paloma" in texto and "Javier Subirats" in texto
+
+
+# ---------------------------------------------------------------- guías de uso
+def test_guia_gm_cubre_conceptos_y_configuracion():
+    from ui.instrucciones import instrucciones_gm_md
+
+    g = instrucciones_gm_md(10, 800.0)
+    for termino in ("AU", "Pick-up", "Ocupación", "IM", "Yield", "Ancillaries", "CASK", "Curva de reservas", "Opción exterior",
+                    "Total de turnos", "Demanda base", "Controlado por IA", "Backup", "Ejecutar Turno", "Desbloquear",
+                    "Informes finales", "Qué explicar a los jugadores", "CC BY-NC-ND 4.0"):
+        assert termino in g, termino
+    assert "180" in g and "15,00" in g and "17 vuelos" in g
+
+
+def test_etiquetas_citadas_en_las_guias_existen_en_la_app():
+    raiz = Path(__file__).resolve().parents[1]
+    app = (raiz / "app_multijugador.py").read_text(encoding="utf-8")
+    for etiqueta in ("Ejecutar Turno", "Guardar configuración de sala", "Reiniciar partida desde Turno 1",
+                     "Completar operadores pendientes con IA si faltan", "Desbloquear", "Descargar backup de partida",
+                     "Restaurar partida desde archivo", "Refrescar", "Actualizar estado", "Enviar jugada Turno",
+                     "Aplicar precio único y AU único", "Configuración de sala, PINs y operadores IA",
+                     "Backup y Restauración de Partida", "Selecciona tu rol", "PIN de acceso", "Descargar todos los informes"):
+        assert etiqueta in app, etiqueta
+
+
+def test_guia_jugador_explica_el_turno_1_y_no_revela_costes():
+    from ui.instrucciones import instrucciones_jugador_md, resumen_turno1_md
+
+    t1 = instrucciones_jugador_md("FR", 10, turno1=True)
+    otros = instrucciones_jugador_md("FR", 10, turno1=False)
+    assert "Tu primer turno" in t1 and "Tu primer turno" not in otros
+    for texto in (t1, otros):
+        for termino in ("AU", "Pick-up", "Actualizar estado", "beneficio neto", "T-1"):
+            assert termino in texto
+        assert "CASK" not in texto and "8.964" not in texto and "16.632" not in texto  # los costes no se revelan
+    assert "Ryanair" in t1 and "beneficio" in resumen_turno1_md("FR")
