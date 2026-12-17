@@ -34,8 +34,9 @@ from run_game import (
 )
 from ui.credits import linea_texto, pie_html_streamlit
 from ui.instrucciones import instrucciones_gm_md, instrucciones_jugador_md, resumen_turno1_md
-from ui.themes import COLOR_GRAFICO, PERFIL_TEXTO, TEMAS, cabecera_html, chip_html, css_tema
+from ui.themes import COLOR_GRAFICO, PERFIL_TEXTO, TEMAS, cabecera_html, chip_html, css_matriz_jugada, css_tema
 from ui.local_html_turn_ui import (
+    render_grid_tablas,
     BORDE_CELDA_OPERADOR,
     COLORES_OPERADOR,
     FONDO_CELDA_OPERADOR,
@@ -800,88 +801,54 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                 value=float(min(15.0, max(0.0, float(jugada_base.get("precio_asiento", 8.0))))),
             )
 
-            hdr_cols = st.columns([1.25] + [1.0] * 7)
-            hdr_cols[0].markdown(
-                f"<div style='background:{color_op};color:{color_txt};padding:8px 6px;border-radius:6px;font-weight:800;text-align:center;'>Franja / Dato</div>",
-                unsafe_allow_html=True,
-            )
-            for idx, d in enumerate(DIAS_LISTA):
-                hdr_cols[idx + 1].markdown(
-                    f"<div style='background:{color_op};color:{color_txt};padding:8px 6px;border-radius:6px;font-weight:800;text-align:center;'>{d.value}</div>",
-                    unsafe_allow_html=True,
-                )
-
+            st.markdown(css_matriz_jugada(), unsafe_allow_html=True)
+            ANCHOS = [0.62] + [1.0] * 7
             entradas_form = []
-            for h in HORARIOS_LISTA:
-                h_val = h.value
-                row_cols = st.columns([1.25] + [1.0] * 7)
-                row_cols[0].markdown(
-                    f"""
-                    <div style="
-                        background:{color_op};
-                        color:{color_txt};
-                        height:132px;
-                        border-radius:8px;
-                        padding:8px 6px;
-                        margin-top:4px;
-                        display:flex;
-                        flex-direction:column;
-                        justify-content:space-between;
-                        align-items:center;
-                        text-align:center;
-                        box-sizing:border-box;
-                    ">
-                      <span style="font-size:11px;opacity:0.9;font-weight:600;">▲ Precio (€)</span>
-                      <span style="font-size:15px;font-weight:800;text-transform:capitalize;">{h_val}</span>
-                      <span style="font-size:11px;opacity:0.9;font-weight:600;">▼ Asientos (AU)</span>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                for d_idx, _ in enumerate(DIAS_LISTA):
-                    with row_cols[d_idx + 1]:
-                        if (h_val, d_idx) in BLOQUEADAS:
-                            st.markdown(
-                                """
-                                <div style="
-                                    background:#cbd5e1;
-                                    color:#475569;
-                                    height:132px;
-                                    border-radius:8px;
-                                    margin-top:4px;
-                                    display:flex;
-                                    align-items:center;
-                                    justify-content:center;
-                                    font-size:11px;
-                                    font-weight:700;
-                                ">No opera</div>
-                                """,
-                                unsafe_allow_html=True,
-                            )
-                        else:
-                            p_def, au_def = valores_prev.get((h_val, d_idx), (75, 120))
-                            p_in = st.number_input(
-                                "Precio (€)",
-                                min_value=0,
-                                step=1,
-                                value=int(p_def),
-                                key=f"p_{op_code}_{turno_act}_{h_val}_{d_idx}",
-                            )
-                            au_in = st.number_input(
-                                "Asientos (AU)",
-                                min_value=1,
-                                max_value=CAPACIDAD_MAXIMA,
-                                step=1,
-                                value=int(au_def),
-                                key=f"au_{op_code}_{turno_act}_{h_val}_{d_idx}",
-                            )
-                            entradas_form.append({
-                                "horario": h_val,
-                                "slot": SlotTarifario.UNICO.value,
-                                "dia_idx": d_idx,
-                                "precio": int(p_in),
-                                "au": int(au_in),
-                            })
+            with st.container(key="matriz_jugada"):
+                hdr_cols = st.columns(ANCHOS)
+                hdr_cols[0].markdown("<div class='rm-dia'>€ / AU</div>", unsafe_allow_html=True)
+                for idx, d in enumerate(DIAS_LISTA):
+                    hdr_cols[idx + 1].markdown(f"<div class='rm-dia'>{d.value}</div>", unsafe_allow_html=True)
+
+                for f_idx, h in enumerate(HORARIOS_LISTA):
+                    h_val = h.value
+                    st.markdown(f"<div class='rm-franja'>{h_val.capitalize()}</div>", unsafe_allow_html=True)
+                    row_cols = st.columns(ANCHOS)
+                    with row_cols[0]:
+                        st.text_input("Etiqueta precio", value="Precio €", disabled=True, label_visibility="collapsed", key=f"lblp_{op_code}_{turno_act}_{f_idx}")
+                        st.text_input("Etiqueta AU", value="AU", disabled=True, label_visibility="collapsed", key=f"lbla_{op_code}_{turno_act}_{f_idx}")
+                    for d_idx, _ in enumerate(DIAS_LISTA):
+                        with row_cols[d_idx + 1]:
+                            if (h_val, d_idx) in BLOQUEADAS:
+                                st.text_input("No opera", value="No opera", disabled=True, label_visibility="collapsed", key=f"blq1_{op_code}_{turno_act}_{f_idx}_{d_idx}")
+                                st.text_input("No opera (AU)", value="—", disabled=True, label_visibility="collapsed", key=f"blq2_{op_code}_{turno_act}_{f_idx}_{d_idx}")
+                            else:
+                                p_def, au_def = valores_prev.get((h_val, d_idx), (75, 120))
+                                p_in = st.number_input(
+                                    "Precio (€)",
+                                    min_value=0,
+                                    step=1,
+                                    value=int(p_def),
+                                    label_visibility="collapsed",
+                                    key=f"p_{op_code}_{turno_act}_{h_val}_{d_idx}",
+                                )
+                                au_in = st.number_input(
+                                    "Asientos (AU)",
+                                    min_value=1,
+                                    max_value=CAPACIDAD_MAXIMA,
+                                    step=1,
+                                    value=int(au_def),
+                                    label_visibility="collapsed",
+                                    key=f"au_{op_code}_{turno_act}_{h_val}_{d_idx}",
+                                )
+                                entradas_form.append({
+                                    "horario": h_val,
+                                    "slot": SlotTarifario.UNICO.value,
+                                    "dia_idx": d_idx,
+                                    "precio": int(p_in),
+                                    "au": int(au_in),
+                                })
+            st.caption("Cada casilla: arriba el **precio** (€) y debajo el **AU** (asientos que autorizas vender en este turno).")
 
             enviado_btn = st.form_submit_button(f"Enviar jugada Turno {turno_act}", type="primary", width="stretch")
             if enviado_btn:
@@ -921,50 +888,42 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
         k3.metric("Ocupación acumulada", f"{min(100.0, float(datos_op.get('ocupacion_acum_pct', 0.0))):.2f} %")
         k4.metric("Ingresos acumulados", fmt_eur(datos_op["ingresos_acum"]))
 
-        col_izq, col_der = st.columns(2)
-        with col_izq:
-            st.markdown("**Precios de competencia (T-1)**")
-            html_comp = """
-            <style>
-              table.matriz-3x7 { border-collapse: collapse; width: 100%; font-size: 12px; margin-bottom: 12px; }
-              table.matriz-3x7 th, table.matriz-3x7 td { border: 1px solid #cbd5e1; padding: 5px; text-align: center; }
-              td.celda-bloqueada { background: #cbd5e1 !important; }
-              .comp-badge { display: inline-block; font-weight: 700; font-size: 12px; padding: 3px 10px; border-radius: 4px 4px 0 0; }
-            </style>
-            """
-            for code in ["FR", "UX", "VY", "U2"]:
-                if code in precios_comp:
-                    html_comp += _render_bloque_competidor_t1(code, precios_comp[code], BLOQUEADAS, COLORES_OPERADOR[code])
-            st.markdown(html_comp, unsafe_allow_html=True)
+        st.markdown("**Precios de la competencia (T-1)**")
+        bloques_comp = [
+            _render_bloque_competidor_t1(code, precios_comp[code], BLOQUEADAS, COLORES_OPERADOR[code], propia=(code == op_code))
+            for code in ["FR", "UX", "VY", "U2"]
+            if code in precios_comp
+        ]
+        st.markdown(render_grid_tablas(bloques_comp, 330), unsafe_allow_html=True)
 
-        with col_der:
-            st.markdown("**Tu operativa y seguimiento (T-1)**")
-            html_ops = """
-            <style>
-              table.matriz-3x7 { border-collapse: collapse; width: 100%; font-size: 12px; margin-bottom: 12px; }
-              table.matriz-3x7 th, table.matriz-3x7 td { border: 1px solid #cbd5e1; padding: 5px; text-align: center; }
-              td.celda-bloqueada { background: #cbd5e1 !important; }
-            </style>
-            """
-            for titulo_m, clave_m in [
-                ("Precios (T-1)", "precios"),
-                ("AU (T-1)", "au"),
-                ("Pick Up (T-1)", "pickup"),
-                ("Ocup T-1", "ocupacion"),
-                ("IM T-1", "im_actual"),
-                ("Rev tiquet T-1", "rev_tiquet"),
-                ("Rev Total T-1", "rev_actual"),
-            ]:
-                html_ops += _render_matriz_3x7(
-                    titulo_m,
-                    tablas_op[clave_m],
-                    BLOQUEADAS,
-                    color_cabecera=color_op,
-                    color_etiqueta=color_op,
-                    color_texto=color_txt,
-                    fondo_celda=fondo_op,
-                )
-            st.markdown(html_ops, unsafe_allow_html=True)
+        st.markdown("**Tu operativa y seguimiento (T-1)**")
+
+        def _tabla(titulo_m: str, clave_m: str, heat: bool = False) -> str:
+            return _render_matriz_3x7(
+                titulo_m, tablas_op[clave_m], BLOQUEADAS,
+                color_cabecera=color_op, color_etiqueta=color_op, color_texto=color_txt, fondo_celda=fondo_op, heat=heat,
+            )
+
+        st.markdown(
+            render_grid_tablas(
+                [
+                    _tabla("Precios (€)", "precios"),
+                    _tabla("AU (asientos autorizados)", "au"),
+                    _tabla("Pick-up del turno (pasajeros)", "pickup"),
+                    _tabla("Ocupación acumulada (de 180)", "ocupacion", heat=True),
+                    _tabla("IM · ingreso medio por pasajero", "im_actual"),
+                ],
+                330,
+            ),
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            render_grid_tablas(
+                [_tabla("Ingresos por billetes acumulados", "rev_tiquet"), _tabla("Ingresos totales acumulados", "rev_actual")],
+                460,
+            ),
+            unsafe_allow_html=True,
+        )
 
 
 def main() -> None:
