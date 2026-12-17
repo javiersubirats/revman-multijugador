@@ -2,8 +2,6 @@
 # Licencia: CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/)
 from __future__ import annotations
 
-import re
-
 from pathlib import Path
 from typing import Optional
 
@@ -32,49 +30,6 @@ def _fmt_precio_entero_eur(valor: float | int) -> str:
     return f"{n:,}".replace(",", ".") + " €"
 
 
-# Estilos compartidos por todas las tablas 3×7 de resultados (app multijugador y páginas HTML locales).
-CSS_TABLAS = """
-.rm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--rm-min, 330px), 1fr)); gap: 12px 16px; align-items: start; margin: 6px 0 14px 0; }
-.tabla-bloque { margin: 0; }
-.tabla-marco { border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff; }
-.tabla-titulo { font-weight: 800; font-size: 12px; padding: 5px 8px; letter-spacing: .02em; }
-table.matriz-3x7 { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 12px; }
-table.matriz-3x7 th, table.matriz-3x7 td { padding: 5px 2px; text-align: center; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: clip; }
-table.matriz-3x7 th:last-child, table.matriz-3x7 td:last-child { border-right: 0; }
-table.matriz-3x7 tbody tr:last-child th, table.matriz-3x7 tbody tr:last-child td { border-bottom: 0; }
-table.matriz-3x7 thead th { font-size: 11px; font-weight: 700; }
-table.matriz-3x7 th.th-horario { width: 58px; font-size: 11px; font-weight: 700; text-align: left; padding-left: 6px; }
-table.matriz-3x7 th.th-titulo { width: 58px; text-align: left; padding-left: 6px; }
-table.matriz-3x7 td.celda-bloqueada { background: repeating-linear-gradient(45deg, #e2e8f0, #e2e8f0 3px, #f1f5f9 3px, #f1f5f9 6px) !important; }
-.comp-card { margin: 0; }
-.comp-card.propia .tabla-marco { border: 2px solid var(--rm-borde, #64748b); }
-"""
-
-_NOMBRE_FRANJA = {"Mañana": "Mañana", "medio dia": "Mediodía", "tarde": "Tarde"}
-
-
-def _minificar(html: str) -> str:
-    """Quita saltos de línea y sangrías: Markdown no debe interpretar el HTML como bloque de código."""
-    return "".join(linea.strip() for linea in html.splitlines())
-
-
-def _hex_a_rgb(color: str) -> tuple[int, int, int]:
-    c = color.lstrip("#")
-    return int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
-
-
-def _compacta_eur(v: str) -> str:
-    """'12.345,60 €' -> '12.346 €' (solo para mostrar; los datos del estado no cambian)."""
-    m = re.fullmatch(r"\s*(-?[\d\.]+),(\d{2})\s*€\s*", str(v))
-    if not m:
-        return str(v)
-    try:
-        euros = round(float(m.group(1).replace(".", "") + "." + m.group(2)))
-    except ValueError:
-        return str(v)
-    return f"{euros:,}".replace(",", ".") + " €"
-
-
 def _render_matriz_3x7(
     titulo: str,
     matriz_valores: dict[str, list[str]],
@@ -83,12 +38,8 @@ def _render_matriz_3x7(
     color_etiqueta: str = "#0284c7",
     color_texto: str = "#ffffff",
     fondo_celda: str = "#f8fafc",
-    heat: bool = False,
 ) -> str:
-    """Tabla 3×7 compacta: título como barra superior, importes sin decimales, casillas bloqueadas rayadas.
-    Con ``heat=True`` el fondo de cada casilla es más intenso cuanto mayor es el valor (para ocupación)."""
     dias_headers = "".join(f"<th>{d.value}</th>" for d in DiaSemana)
-    r, g, b = _hex_a_rgb(color_cabecera) if re.fullmatch(r"#[0-9a-fA-F]{6}", color_cabecera) else (2, 132, 199)
     filas_html = []
     for h in Turno:
         h_val = h.value
@@ -97,30 +48,28 @@ def _render_matriz_3x7(
         for idx, _ in enumerate(DiaSemana):
             if (h_val, idx) in bloqueadas:
                 celdas.append("<td class='celda-bloqueada'></td>")
-                continue
-            v = vals[idx] if idx < len(vals) else ""
-            fondo, extra = fondo_celda, ""
-            if heat:
-                try:
-                    n = max(0.0, min(1.0, float(str(v).replace(",", ".")) / 180.0))
-                    fondo = f"rgba({r},{g},{b},{0.06 + 0.5 * n:.2f})"
-                    extra = "font-weight:700;" if n >= 0.95 else ""
-                except ValueError:
-                    pass
-            celdas.append(f"<td class='celda-dato' style='background:{fondo};{extra}'>{_compacta_eur(v)}</td>")
+            else:
+                v = vals[idx] if idx < len(vals) else ""
+                celdas.append(f"<td class='celda-dato' style='background:{fondo_celda};'>{v}</td>")
         filas_html.append(
-            f"<tr><th class='th-horario' style='background:{color_etiqueta};color:{color_texto};'>{_NOMBRE_FRANJA.get(h_val, h_val)}</th>{''.join(celdas)}</tr>"
+            f"<tr><th class='th-horario' style='background:{color_etiqueta};color:{color_texto};'>{h_val}</th>{''.join(celdas)}</tr>"
         )
 
-    return _minificar(f"""
-  <div class="tabla-bloque"><div class="tabla-marco">
-    <div class="tabla-titulo" style="background:{color_cabecera};color:{color_texto};">{titulo}</div>
+    return f"""
+  <div class="tabla-bloque">
     <table class="matriz-3x7">
-      <thead><tr><th class="th-titulo" style="background:{fondo_celda};"></th>{dias_headers}</tr></thead>
-      <tbody>{''.join(filas_html)}</tbody>
+      <thead>
+        <tr>
+          <th class="th-titulo" style="background:{color_cabecera};color:{color_texto};">{titulo}</th>
+          {dias_headers}
+        </tr>
+      </thead>
+      <tbody>
+        {''.join(filas_html)}
+      </tbody>
     </table>
-  </div></div>
-""")
+  </div>
+"""
 
 
 def _render_bloque_competidor_t1(
@@ -128,22 +77,15 @@ def _render_bloque_competidor_t1(
     precios_3x7: dict[str, list[str]],
     bloqueadas: set[tuple[str, int]],
     color_badge: str,
-    propia: bool = False,
 ) -> str:
     color_txt = TEXTO_SOBRE_COLOR.get(op_code, "#ffffff")
     fondo_c = FONDO_CELDA_OPERADOR.get(op_code, "#f8fafc")
-    clase = "comp-card propia" if propia else "comp-card"
-    marca = " · tú" if propia else ""
-    return _minificar(f"""
-  <div class="{clase}" style="--rm-borde:{color_badge};">
-    {_render_matriz_3x7(f"{op_code} · precios T-1{marca}", precios_3x7, bloqueadas, color_cabecera=color_badge, color_etiqueta=color_badge, color_texto=color_txt, fondo_celda=fondo_c)}
+    return f"""
+  <div class="comp-card">
+    <div class="comp-badge" style="background:{color_badge};color:{color_txt};">{op_code} (T-1)</div>
+    {_render_matriz_3x7("Precio", precios_3x7, bloqueadas, color_cabecera=color_badge, color_etiqueta=color_badge, color_texto=color_txt, fondo_celda=fondo_c)}
   </div>
-""")
-
-
-def render_grid_tablas(bloques: list[str], min_px: int = 330) -> str:
-    """Cuadrícula adaptable: tantas tablas por fila como quepan (mínimo ``min_px`` px cada una)."""
-    return f"<style>{CSS_TABLAS}</style><div class='rm-grid' style='--rm-min:{min_px}px;'>{''.join(bloques)}</div>"
+"""
 
 
 class GeneradorInterfazTurnoLocal:
@@ -306,12 +248,13 @@ class GeneradorInterfazTurnoLocal:
     .instrucciones h3 {{ margin: 0 0 8px 0; font-size: 15px; color: #0f172a; }}
     .instrucciones ol {{ margin: 0; padding-left: 20px; }}
     .barra {{ background: #f8fafc; border: 1px solid {borde_celda_op}; padding: 12px; border-radius: 8px; margin-bottom: 14px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }}
-    table.matriz-input {{ border-collapse: collapse; width: 100%; font-size: 12px; }}
-    table.matriz-input th, table.matriz-input td {{ border: 1px solid #cbd5e1; padding: 6px; text-align: center; }}
+    .tabla-bloque {{ margin: 10px 0 16px 0; }}
+    table.matriz-input, table.matriz-3x7 {{ border-collapse: collapse; width: 100%; font-size: 12px; }}
+    table.matriz-input th, table.matriz-input td,
+    table.matriz-3x7 th, table.matriz-3x7 td {{ border: 1px solid #cbd5e1; padding: 6px; text-align: center; }}
     table.matriz-input thead th {{ background: {color_op}; color: {color_txt_op}; font-weight: 700; }}
     th.th-horario {{ font-weight: 700; width: 95px; }}
     td.celda-bloqueada {{ background: #cbd5e1 !important; }}
-    {CSS_TABLAS}
     td.celda-dato {{ font-variant-numeric: tabular-nums; }}
     .inp-precio {{ width: 64px; padding: 3px; border: 1px solid #94a3b8; border-radius: 4px; background: #ffffff; color: #0f172a; }}
     .inp-au {{ width: 56px; padding: 3px; border: 1px solid #94a3b8; border-radius: 4px; background: #ffffff; color: #0f172a; }}

@@ -413,39 +413,3 @@ def test_guia_jugador_explica_el_turno_1_y_no_revela_costes():
             assert termino in texto
         assert "CASK" not in texto and "8.964" not in texto and "16.632" not in texto  # los costes no se revelan
     assert "Ryanair" in t1 and "beneficio" in resumen_turno1_md("FR")
-
-
-# ---------------------------------------------------------------- presentación de tablas
-def test_compacta_importes_sin_decimales():
-    from ui.local_html_turn_ui import _compacta_eur
-
-    assert _compacta_eur("12.345,60 €") == "12.346 €"
-    assert _compacta_eur("112,40 €") == "112 €"
-    assert _compacta_eur("75 €") == "75 €" and _compacta_eur("112") == "112"
-
-
-def test_tabla_3x7_compacta_bloqueadas_y_mapa_de_calor():
-    from run_game import BLOQUEADAS
-    from ui.local_html_turn_ui import _render_matriz_3x7, render_grid_tablas
-
-    vals = {"Mañana": ["10"] * 7, "medio dia": ["90"] * 7, "tarde": ["180"] * 7}
-    plano = _render_matriz_3x7("Ocupación", vals, BLOQUEADAS, "#365295", "#365295", "#ffffff", "#EDF1F9")
-    calor = _render_matriz_3x7("Ocupación", vals, BLOQUEADAS, "#365295", "#365295", "#ffffff", "#EDF1F9", heat=True)
-    assert plano.count("celda-bloqueada") == 4 and "\n" not in plano and "    <" not in plano
-    assert "rgba(54,82,149" in calor and "rgba(" not in plano
-    assert "rm-grid" in render_grid_tablas([plano, calor], 330) and "minmax(var(--rm-min" in render_grid_tablas([plano])
-
-
-def test_matriz_de_entrada_usa_casillas_de_igual_altura():
-    from ui.themes import css_matriz_jugada
-
-    css = css_matriz_jugada()
-    # etiquetas y "No opera" son inputs desactivados: misma altura que los campos numéricos
-    assert 'st-key-lbl' in css and 'st-key-blq' in css and "stNumberInputStepUp" in css
-
-
-def test_pagina_de_decision_local_incluye_estilos_de_tablas():
-    from ui.local_html_turn_ui import GeneradorInterfazTurnoLocal
-
-    html = GeneradorInterfazTurnoLocal(capacidad_slot=180).generar_html_decision(Operador.UX, 1, total_turnos=3)
-    assert "table.matriz-3x7" in html and "table.matriz-input" in html and "Francesc Paloma" in html
