@@ -397,7 +397,7 @@ def test_etiquetas_citadas_en_las_guias_existen_en_la_app():
     for etiqueta in ("Ejecutar Turno", "Guardar configuración de sala", "Reiniciar partida desde Turno 1",
                      "Completar operadores pendientes con IA si faltan", "Desbloquear", "Descargar backup de partida",
                      "Restaurar partida desde archivo", "Refrescar", "Actualizar estado", "Enviar jugada Turno",
-                     "Aplicar precio único y AU único", "Configuración de sala, PINs y operadores IA",
+                     "Rellenar la matriz: precio y AU, solo precio o solo AU", "Rellenar solo precio", "Rellenar solo AU", "Rellenar precio y AU", "Reiniciar cronómetro del turno", "Configuración de sala, PINs y operadores IA",
                      "Backup y Restauración de Partida", "Selecciona tu rol", "PIN de acceso", "Descargar todos los informes"):
         assert etiqueta in app, etiqueta
 
@@ -413,3 +413,40 @@ def test_guia_jugador_explica_el_turno_1_y_no_revela_costes():
             assert termino in texto
         assert "CASK" not in texto and "8.964" not in texto and "16.632" not in texto  # los costes no se revelan
     assert "Ryanair" in t1 and "beneficio" in resumen_turno1_md("FR")
+
+
+# ---------------------------------------------------------------- cronómetro de la sala
+def test_formato_de_tiempo():
+    from engine.reloj import fmt_tiempo
+
+    assert fmt_tiempo(0) == "00:00" and fmt_tiempo(75) == "01:15" and fmt_tiempo(3600) == "1:00:00" and fmt_tiempo(-5) == "00:00"
+
+
+def test_reloj_turno_partida_y_congelado(tmp_path):
+    from engine.reloj import avanzar_reloj, cargar_reloj, html_cronometro, reiniciar_reloj, reiniciar_turno
+
+    ruta = tmp_path / "reloj.json"
+    reiniciar_reloj(ruta, 1, ahora=1000.0)
+    assert "Turno 1" in html_cronometro(cargar_reloj(ruta), ahora=1075.0) and "01:15" in html_cronometro(cargar_reloj(ruta), ahora=1075.0)
+
+    avanzar_reloj(ruta, 2, finalizada=False, ahora=1100.0)            # se ejecuta el turno 1
+    h = html_cronometro(cargar_reloj(ruta), ahora=1130.0)
+    assert "Turno 2" in h and "00:30" in h and "02:10" in h            # turno: 30 s · partida: 130 s
+
+    reiniciar_turno(ruta, 2, ahora=1140.0)                              # reinicio manual: solo el turno
+    h = html_cronometro(cargar_reloj(ruta), ahora=1150.0)
+    assert "00:10" in h and "02:30" in h
+
+    avanzar_reloj(ruta, 2, finalizada=True, ahora=1200.0)               # fin de partida: se congela
+    h1 = html_cronometro(cargar_reloj(ruta), ahora=1200.0)
+    h2 = html_cronometro(cargar_reloj(ruta), ahora=9999.0)
+    assert "Partida finalizada" in h1 and h1 == h2
+
+
+def test_reloj_se_crea_si_falta_o_esta_danado(tmp_path):
+    from engine.reloj import cargar_reloj
+
+    ruta = tmp_path / "carpeta" / "reloj.json"
+    assert cargar_reloj(ruta, 3, ahora=50.0)["turno"] == 3 and ruta.exists()
+    ruta.write_text("{roto", encoding="utf-8")
+    assert cargar_reloj(ruta, 1, ahora=60.0)["inicio_partida"] == 60.0

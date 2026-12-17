@@ -68,8 +68,9 @@ a medida que se acerca la salida.
 | **AU** de cada celda | Matriz de 3×7 | De 1 a {CAPACIDAD_MAXIMA}. Máximo de asientos que se pueden vender **en este turno** en ese vuelo. |
 | **Precio de asiento** | Un único valor | De 0,00 a 15,00 € (pasos de 0,50). Ingreso auxiliar por pasajero que elige asiento. |
 
-Hay una opción para **rellenar toda la matriz** con un precio y un AU únicos y luego ajustar celda a celda. Cada jugador
-envía su jugada **una sola vez** por turno.
+Hay un desplegable *Rellenar la matriz: precio y AU, solo precio o solo AU* para fijar de golpe un valor en todas las
+casillas (precio y AU a la vez, solo el precio o solo el AU) y luego ajustar celda a celda. Cada jugador envía su jugada
+**una sola vez** por turno.
 
 ## 5. Glosario de conceptos
 * **AU (Authorization Unit):** límite de plazas que la compañía autoriza vender en ese vuelo durante el turno. Con AU bajo se
@@ -133,7 +134,11 @@ Si usas un alojamiento gratuito, el disco puede reiniciarse si la app queda inac
 5. Pide a los jugadores que pulsen **Actualizar estado**. Verán los resultados del turno anterior (T-1).
 6. **Refrescar** actualiza tu panel sin ejecutar nada.
 
-Tiempo orientativo: 5–8 minutos por turno. En el último turno, al ejecutarlo, la partida se cierra y se generan los informes.
+**Cronómetro:** en la parte superior de todas las pantallas (también la tuya) hay un cronómetro con el **tiempo del turno** y el
+**tiempo total de la partida**. Se pone a cero al ejecutar cada turno. Con **⏱ Reiniciar cronómetro del turno** puedes
+ponerlo a cero a mano (por ejemplo, tras una pausa); el tiempo total no se reinicia. Al terminar la partida se congela.
+
+Tiempo orientativo: 5–8 minutos por turno (usa el cronómetro para marcar el ritmo). En el último turno, al ejecutarlo, la partida se cierra y se generan los informes.
 
 ## 10. Qué explicar a los jugadores antes de empezar
 * El **objetivo**: mayor **beneficio neto** al final, no solo mayores ingresos ni mayor ocupación.
@@ -186,8 +191,8 @@ def instrucciones_jugador_md(op_code: str, total_turnos: int = 10, turno1: bool 
 ## Tu primer turno: qué hacer ahora
 1. **Lee esta guía** (son 3 minutos).
 2. En la parte de abajo verás una **matriz de 3 franjas × 7 días**. Cada casilla es un vuelo de {nombre}.
-3. Rellena el **precio** y el **AU** de cada casilla y el **precio de asiento**. Puedes usar *Aplicar precio único y AU único* para
-   rellenar todo y luego ajustar casilla a casilla.
+3. Rellena el **precio** y el **AU** de cada casilla y el **precio de asiento**. Puedes usar *Rellenar la matriz* para fijar de
+   golpe el precio y el AU, solo el precio o solo el AU de todas las casillas, y luego ajustar casilla a casilla.
 4. Pulsa **Enviar jugada Turno 1**. Solo puedes enviar una vez; si te equivocas, avisa al Game Master.
 5. Espera a que el Game Master **ejecute el turno** y pulsa **Actualizar estado**.
 
@@ -237,6 +242,9 @@ Dirigirás tu compañía durante **{total_turnos} turnos**. Gana quien consiga e
    * tus asientos, ingresos y ocupación acumulada;
    * los **precios de la competencia** en T-1;
    * tus tablas por casilla: precios, AU, pick-up, ocupación, IM e ingresos.
+
+   Estos datos de T-1 aparecen **a la izquierda de tu pantalla** (con el pick-up y la ocupación arriba del todo) para que los
+   tengas a la vista mientras decides en la matriz de la derecha.
 4. Con esa información decide el siguiente turno. Repite hasta el último turno.
 5. Al terminar recibirás un **informe personal** con lo que ocurrió, tus posibles fallos y puntos de mejora, y verás el
    ranking final con costes y beneficios.

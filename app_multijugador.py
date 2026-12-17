@@ -17,6 +17,7 @@ import streamlit as st
 
 from domain.models import CeldaJugada, DiaSemana, Operador, SlotTarifario, Turno
 from engine.costs_and_profit import CalculadorCostesYBeneficio, resumen_desde_historial
+from engine.reloj import CSS_CRONOMETRO, avanzar_reloj, cargar_reloj, html_cronometro, reiniciar_reloj, reiniciar_turno
 from engine.debrief import MODELO_LLM_DEFECTO, NOMBRES as NOMBRES_AEROLINEA, generar_informes, narrar_con_llm
 from run_game import (
     BLOQUEADAS,
@@ -146,6 +147,29 @@ def guardar_estado(estado: dict[str, Any]) -> None:
         tmp = ESTADO_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps(estado, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(ESTADO_FILE)
+
+
+def _ruta_reloj() -> Path:
+    return ESTADO_FILE.parent / "reloj.json"
+
+
+@st.fragment(run_every=1)
+def _cronometro_vivo() -> None:
+    st.markdown(html_cronometro(cargar_reloj(_ruta_reloj())), unsafe_allow_html=True)
+
+
+@st.fragment
+def _cronometro_congelado() -> None:
+    st.markdown(html_cronometro(cargar_reloj(_ruta_reloj())), unsafe_allow_html=True)
+
+
+def render_cronometro(estado: dict[str, Any]) -> None:
+    """Cronómetro en la parte superior de todas las pantallas: tiempo del turno y de la partida."""
+    st.markdown(CSS_CRONOMETRO, unsafe_allow_html=True)
+    if estado.get("finalizada"):
+        _cronometro_congelado()
+    else:
+        _cronometro_vivo()
 
 
 def _jugada_default(op: Operador, turno: int) -> dict[str, Any]:
@@ -332,6 +356,7 @@ def _ejecutar_turno_actual_locked(estado: dict[str, Any], forzar_ia_faltantes: b
         estado["turno_actual"] = turno_actual + 1
 
     guardar_estado(estado)
+    avanzar_reloj(_ruta_reloj(), int(estado.get("turno_actual", turno_actual)), bool(estado.get("finalizada")))
     return True, f"Turno {turno_actual} ejecutado correctamente."
 
 
@@ -576,7 +601,7 @@ def dialogo_guia_jugador(op_code: str, total_turnos: int, turno1: bool) -> None:
 
 def render_vista_gamemaster(estado: dict[str, Any]) -> None:
     st.markdown("## Panel del Game Master (Ejecutor)")
-    g1, g2, _g3 = st.columns([1.2, 1.2, 3])
+    g1, g2, g3, _g4 = st.columns([1.2, 1.2, 1.4, 2])
     with g1:
         if st.button("📖 Instrucciones completas", key="abrir_guia_gm", type="primary", width="stretch"):
             dialogo_guia_gm(int(estado.get("total_turnos", 10)), float(estado.get("demanda_base", DEMANDA_BASE_DEFAULT)))
@@ -588,6 +613,10 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
             mime="text/markdown",
             width="stretch",
         )
+    with g3:
+        if st.button("⏱ Reiniciar cronómetro del turno", key="reiniciar_reloj_turno", width="stretch"):
+            reiniciar_turno(_ruta_reloj(), int(estado.get("turno_actual", 1)))
+            st.rerun()
 
     with st.expander("Backup y Restauración de Partida (Recomendado para pausas entre días)", expanded=False):
         st.caption(
@@ -615,6 +644,7 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
                             st.error(msg)
                         else:
                             guardar_estado(estado_restaurado)
+                            reiniciar_reloj(_ruta_reloj(), int(estado_restaurado.get("turno_actual", 1)))
                             st.success(f"Partida restaurada correctamente en el Turno {estado_restaurado.get('turno_actual', 1)}.")
                             time.sleep(0.4)
                             st.rerun()
@@ -663,6 +693,7 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
                 nuevo_est["pins"] = nuevos_pins
                 nuevo_est["ia_operadores"] = nuevas_ias
                 guardar_estado(nuevo_est)
+                reiniciar_reloj(_ruta_reloj(), 1)
                 st.warning("Partida reiniciada al Turno 1.")
                 st.rerun()
 
@@ -750,181 +781,197 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
     elif st.button("📖 Cómo se juega (instrucciones)", key=f"guia_{op_code}_{turno_act}"):
         dialogo_guia_jugador(op_code, total_t, turno_act == 1)
 
-    if ya_enviada:
-        st.info(
-            f"Tu jugada para el **Turno {turno_act}** ya ha sido enviada al Game Master. "
-            "Cuando el Game Master ejecute el turno, pulsa **Actualizar estado** para pasar al siguiente."
-        )
-        if st.button("Actualizar estado", type="primary"):
-            st.rerun()
+    if historial:
+        col_t1, col_main = st.columns([1, 1.15])
     else:
-        st.markdown(
-            f"""
-            <div style="background:{fondo_op};border-left:4px solid {color_op};border:1px solid {borde_op};padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:13px;">
-              <b>Instrucciones Turno {turno_act}:</b> Ajusta tus <b>Precios</b> (enteros ≥ 0 €), tu límite <b>AU</b> (1–{CAPACIDAD_MAXIMA}) y el <b>Precio de asiento</b> (0,00 € – 15,00 €). Las casillas sombreadas no operan.
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        col_t1, col_main = None, st.container()
 
-        with st.expander("Aplicar precio único y AU único a todas las casillas activas"):
-            cu1, cu2, cu3 = st.columns([1, 1, 1])
-            with cu1:
-                p_unico = st.number_input("Precio único (€)", min_value=0, step=1, value=75, key=f"pu_{op_code}_{turno_act}")
-            with cu2:
-                au_unico = st.number_input(f"AU único (1–{CAPACIDAD_MAXIMA})", min_value=1, max_value=CAPACIDAD_MAXIMA, step=1, value=120, key=f"auu_{op_code}_{turno_act}")
-            with cu3:
-                st.write("")
-                st.write("")
-                if st.button("Rellenar matriz", key=f"fill_{op_code}_{turno_act}", width="stretch"):
+    with col_main:
+        if ya_enviada:
+            st.info(
+                f"Tu jugada para el **Turno {turno_act}** ya ha sido enviada al Game Master. "
+                "Cuando el Game Master ejecute el turno, pulsa **Actualizar estado** para pasar al siguiente."
+            )
+            if st.button("Actualizar estado", type="primary"):
+                st.rerun()
+        else:
+            st.markdown(
+                f"""
+                <div style="background:{fondo_op};border-left:4px solid {color_op};border:1px solid {borde_op};padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:13px;">
+                  <b>Instrucciones Turno {turno_act}:</b> Ajusta tus <b>Precios</b> (enteros ≥ 0 €), tu límite <b>AU</b> (1–{CAPACIDAD_MAXIMA}) y el <b>Precio de asiento</b> (0,00 € – 15,00 €). Las casillas sombreadas no operan.
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            with st.expander("Rellenar la matriz: precio y AU, solo precio o solo AU"):
+                cu1, cu2 = st.columns(2)
+                with cu1:
+                    p_unico = st.number_input("Precio único (€)", min_value=0, step=1, value=75, key=f"pu_{op_code}_{turno_act}")
+                with cu2:
+                    au_unico = st.number_input(f"AU único (1–{CAPACIDAD_MAXIMA})", min_value=1, max_value=CAPACIDAD_MAXIMA, step=1, value=120, key=f"auu_{op_code}_{turno_act}")
+
+                def _rellenar(con_precio: bool, con_au: bool) -> None:
                     for h in HORARIOS_LISTA:
                         for d_idx, _ in enumerate(DIAS_LISTA):
                             if (h.value, d_idx) not in BLOQUEADAS:
-                                st.session_state[f"p_{op_code}_{turno_act}_{h.value}_{d_idx}"] = int(p_unico)
-                                st.session_state[f"au_{op_code}_{turno_act}_{h.value}_{d_idx}"] = int(au_unico)
+                                if con_precio:
+                                    st.session_state[f"p_{op_code}_{turno_act}_{h.value}_{d_idx}"] = int(p_unico)
+                                if con_au:
+                                    st.session_state[f"au_{op_code}_{turno_act}_{h.value}_{d_idx}"] = int(au_unico)
                     st.rerun()
 
-        valores_prev: dict[tuple[str, int], tuple[int, int]] = {}
-        for ent in jugada_base.get("entradas", []):
-            valores_prev[(str(ent["horario"]), int(ent["dia_idx"]))] = (
-                max(0, int(round(float(ent["precio"])))),
-                min(CAPACIDAD_MAXIMA, max(1, int(ent["au"]))),
-            )
+                bf1, bf2, bf3 = st.columns(3)
+                with bf1:
+                    if st.button("Rellenar precio y AU", key=f"fill_pau_{op_code}_{turno_act}", width="stretch"):
+                        _rellenar(True, True)
+                with bf2:
+                    if st.button("Rellenar solo precio", key=f"fill_p_{op_code}_{turno_act}", width="stretch"):
+                        _rellenar(True, False)
+                with bf3:
+                    if st.button("Rellenar solo AU", key=f"fill_au_{op_code}_{turno_act}", width="stretch"):
+                        _rellenar(False, True)
+                st.caption("Cada opción solo cambia lo que indica; después puedes ajustar casilla a casilla.")
 
-        with st.form(key=f"form_jugada_{op_code}_{turno_act}"):
-            seat_val = st.number_input(
-                "Precio asiento (€, máx. 15,00 €)",
-                min_value=0.0,
-                max_value=15.0,
-                step=0.5,
-                value=float(min(15.0, max(0.0, float(jugada_base.get("precio_asiento", 8.0))))),
-            )
-
-            hdr_cols = st.columns([1.25] + [1.0] * 7)
-            hdr_cols[0].markdown(
-                f"<div style='background:{color_op};color:{color_txt};padding:8px 6px;border-radius:6px;font-weight:800;text-align:center;'>Franja / Dato</div>",
-                unsafe_allow_html=True,
-            )
-            for idx, d in enumerate(DIAS_LISTA):
-                hdr_cols[idx + 1].markdown(
-                    f"<div style='background:{color_op};color:{color_txt};padding:8px 6px;border-radius:6px;font-weight:800;text-align:center;'>{d.value}</div>",
-                    unsafe_allow_html=True,
+            valores_prev: dict[tuple[str, int], tuple[int, int]] = {}
+            for ent in jugada_base.get("entradas", []):
+                valores_prev[(str(ent["horario"]), int(ent["dia_idx"]))] = (
+                    max(0, int(round(float(ent["precio"])))),
+                    min(CAPACIDAD_MAXIMA, max(1, int(ent["au"]))),
                 )
 
-            entradas_form = []
-            for h in HORARIOS_LISTA:
-                h_val = h.value
-                row_cols = st.columns([1.25] + [1.0] * 7)
-                row_cols[0].markdown(
-                    f"""
-                    <div style="
-                        background:{color_op};
-                        color:{color_txt};
-                        height:132px;
-                        border-radius:8px;
-                        padding:8px 6px;
-                        margin-top:4px;
-                        display:flex;
-                        flex-direction:column;
-                        justify-content:space-between;
-                        align-items:center;
-                        text-align:center;
-                        box-sizing:border-box;
-                    ">
-                      <span style="font-size:11px;opacity:0.9;font-weight:600;">▲ Precio (€)</span>
-                      <span style="font-size:15px;font-weight:800;text-transform:capitalize;">{h_val}</span>
-                      <span style="font-size:11px;opacity:0.9;font-weight:600;">▼ Asientos (AU)</span>
-                    </div>
-                    """,
+            with st.form(key=f"form_jugada_{op_code}_{turno_act}"):
+                seat_val = st.number_input(
+                    "Precio asiento (€, máx. 15,00 €)",
+                    min_value=0.0,
+                    max_value=15.0,
+                    step=0.5,
+                    value=float(min(15.0, max(0.0, float(jugada_base.get("precio_asiento", 8.0))))),
+                )
+
+                hdr_cols = st.columns([1.25] + [1.0] * 7)
+                hdr_cols[0].markdown(
+                    f"<div style='background:{color_op};color:{color_txt};padding:8px 6px;border-radius:6px;font-weight:800;text-align:center;'>Franja / Dato</div>",
                     unsafe_allow_html=True,
                 )
-                for d_idx, _ in enumerate(DIAS_LISTA):
-                    with row_cols[d_idx + 1]:
-                        if (h_val, d_idx) in BLOQUEADAS:
-                            st.markdown(
-                                """
-                                <div style="
-                                    background:#cbd5e1;
-                                    color:#475569;
-                                    height:132px;
-                                    border-radius:8px;
-                                    margin-top:4px;
-                                    display:flex;
-                                    align-items:center;
-                                    justify-content:center;
-                                    font-size:11px;
-                                    font-weight:700;
-                                ">No opera</div>
-                                """,
-                                unsafe_allow_html=True,
-                            )
+                for idx, d in enumerate(DIAS_LISTA):
+                    hdr_cols[idx + 1].markdown(
+                        f"<div style='background:{color_op};color:{color_txt};padding:8px 6px;border-radius:6px;font-weight:800;text-align:center;'>{d.value}</div>",
+                        unsafe_allow_html=True,
+                    )
+
+                entradas_form = []
+                for h in HORARIOS_LISTA:
+                    h_val = h.value
+                    row_cols = st.columns([1.25] + [1.0] * 7)
+                    row_cols[0].markdown(
+                        f"""
+                        <div style="
+                            background:{color_op};
+                            color:{color_txt};
+                            height:132px;
+                            border-radius:8px;
+                            padding:8px 6px;
+                            margin-top:4px;
+                            display:flex;
+                            flex-direction:column;
+                            justify-content:space-between;
+                            align-items:center;
+                            text-align:center;
+                            box-sizing:border-box;
+                        ">
+                          <span style="font-size:11px;opacity:0.9;font-weight:600;">▲ Precio (€)</span>
+                          <span style="font-size:15px;font-weight:800;text-transform:capitalize;">{h_val}</span>
+                          <span style="font-size:11px;opacity:0.9;font-weight:600;">▼ Asientos (AU)</span>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    for d_idx, _ in enumerate(DIAS_LISTA):
+                        with row_cols[d_idx + 1]:
+                            if (h_val, d_idx) in BLOQUEADAS:
+                                st.markdown(
+                                    """
+                                    <div style="
+                                        background:#cbd5e1;
+                                        color:#475569;
+                                        height:132px;
+                                        border-radius:8px;
+                                        margin-top:4px;
+                                        display:flex;
+                                        align-items:center;
+                                        justify-content:center;
+                                        font-size:11px;
+                                        font-weight:700;
+                                    ">No opera</div>
+                                    """,
+                                    unsafe_allow_html=True,
+                                )
+                            else:
+                                p_def, au_def = valores_prev.get((h_val, d_idx), (75, 120))
+                                p_in = st.number_input(
+                                    "Precio (€)",
+                                    min_value=0,
+                                    step=1,
+                                    value=int(p_def),
+                                    key=f"p_{op_code}_{turno_act}_{h_val}_{d_idx}",
+                                )
+                                au_in = st.number_input(
+                                    "Asientos (AU)",
+                                    min_value=1,
+                                    max_value=CAPACIDAD_MAXIMA,
+                                    step=1,
+                                    value=int(au_def),
+                                    key=f"au_{op_code}_{turno_act}_{h_val}_{d_idx}",
+                                )
+                                entradas_form.append({
+                                    "horario": h_val,
+                                    "slot": SlotTarifario.UNICO.value,
+                                    "dia_idx": d_idx,
+                                    "precio": int(p_in),
+                                    "au": int(au_in),
+                                })
+
+                enviado_btn = st.form_submit_button(f"Enviar jugada Turno {turno_act}", type="primary", width="stretch")
+                if enviado_btn:
+                    jugada_clean = sanear_jugada_humana({
+                        "operador": op_code,
+                        "turno": turno_act,
+                        "precio_asiento": float(seat_val),
+                        "entradas": entradas_form,
+                    })
+                    jugada_clean["enviado_en"] = datetime.now().strftime("%H:%M:%S")
+                    turno_cambiado = False
+                    with FILE_LOCK:  # leer-modificar-guardar atómico: dos envíos simultáneos no se pisan
+                        estado_fresco = cargar_estado()
+                        if int(estado_fresco.get("turno_actual", 1)) != turno_act or estado_fresco.get("finalizada"):
+                            turno_cambiado = True
                         else:
-                            p_def, au_def = valores_prev.get((h_val, d_idx), (75, 120))
-                            p_in = st.number_input(
-                                "Precio (€)",
-                                min_value=0,
-                                step=1,
-                                value=int(p_def),
-                                key=f"p_{op_code}_{turno_act}_{h_val}_{d_idx}",
-                            )
-                            au_in = st.number_input(
-                                "Asientos (AU)",
-                                min_value=1,
-                                max_value=CAPACIDAD_MAXIMA,
-                                step=1,
-                                value=int(au_def),
-                                key=f"au_{op_code}_{turno_act}_{h_val}_{d_idx}",
-                            )
-                            entradas_form.append({
-                                "horario": h_val,
-                                "slot": SlotTarifario.UNICO.value,
-                                "dia_idx": d_idx,
-                                "precio": int(p_in),
-                                "au": int(au_in),
-                            })
-
-            enviado_btn = st.form_submit_button(f"Enviar jugada Turno {turno_act}", type="primary", width="stretch")
-            if enviado_btn:
-                jugada_clean = sanear_jugada_humana({
-                    "operador": op_code,
-                    "turno": turno_act,
-                    "precio_asiento": float(seat_val),
-                    "entradas": entradas_form,
-                })
-                jugada_clean["enviado_en"] = datetime.now().strftime("%H:%M:%S")
-                turno_cambiado = False
-                with FILE_LOCK:  # leer-modificar-guardar atómico: dos envíos simultáneos no se pisan
-                    estado_fresco = cargar_estado()
-                    if int(estado_fresco.get("turno_actual", 1)) != turno_act or estado_fresco.get("finalizada"):
-                        turno_cambiado = True
-                    else:
-                        estado_fresco.setdefault("jugadas_pendientes", {})[op_code] = jugada_clean
-                        guardar_estado(estado_fresco)
-                if turno_cambiado:
-                    st.warning("El turno ya cambió en el servidor. Recargando...")
+                            estado_fresco.setdefault("jugadas_pendientes", {})[op_code] = jugada_clean
+                            guardar_estado(estado_fresco)
+                    if turno_cambiado:
+                        st.warning("El turno ya cambió en el servidor. Recargando...")
+                        st.rerun()
+                    st.success(f"Jugada del Turno {turno_act} enviada correctamente.")
+                    time.sleep(0.3)
                     st.rerun()
-                st.success(f"Jugada del Turno {turno_act} enviada correctamente.")
-                time.sleep(0.3)
-                st.rerun()
-    if historial:
-        ultimo_reg = historial[-1]
-        prev_t = int(ultimo_reg["turno"])
-        datos_op = ultimo_reg["operadores"][op_code]
-        tablas_op = ultimo_reg["tablas_por_operador"][op_code]
-        precios_comp = ultimo_reg["precios_competencia_t1"]
+    if historial and col_t1 is not None:
+        with col_t1:
+            ultimo_reg = historial[-1]
+            prev_t = int(ultimo_reg["turno"])
+            datos_op = ultimo_reg["operadores"][op_code]
+            tablas_op = ultimo_reg["tablas_por_operador"][op_code]
+            precios_comp = ultimo_reg["precios_competencia_t1"]
 
-        st.divider()
-        st.subheader(f"Situación y Precios de Competencia en T-1 (Cierre Turno {prev_t})")
-        k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Tus asientos (T-1)", datos_op["asientos"])
-        k2.metric("Tus ingresos (T-1)", fmt_eur(datos_op["ingresos"]))
-        k3.metric("Ocupación acumulada", f"{min(100.0, float(datos_op.get('ocupacion_acum_pct', 0.0))):.2f} %")
-        k4.metric("Ingresos acumulados", fmt_eur(datos_op["ingresos_acum"]))
+            st.subheader(f"Datos de T-1 (cierre del turno {prev_t})")
+            k1, k2 = st.columns(2)
+            k1.metric("Tus asientos (T-1)", datos_op["asientos"])
+            k2.metric("Tus ingresos (T-1)", fmt_eur(datos_op["ingresos"]))
+            k3, k4 = st.columns(2)
+            k3.metric("Ocupación acumulada", f"{min(100.0, float(datos_op.get('ocupacion_acum_pct', 0.0))):.2f} %")
+            k4.metric("Ingresos acumulados", fmt_eur(datos_op["ingresos_acum"]))
 
-        col_izq, col_der = st.columns(2)
-        with col_izq:
-            st.markdown("**Precios de competencia (T-1)**")
-            html_comp = """
+            css_t1 = """
             <style>
               table.matriz-3x7 { border-collapse: collapse; width: 100%; font-size: 12px; margin-bottom: 12px; }
               table.matriz-3x7 th, table.matriz-3x7 td { border: 1px solid #cbd5e1; padding: 5px; text-align: center; }
@@ -932,45 +979,44 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
               .comp-badge { display: inline-block; font-weight: 700; font-size: 12px; padding: 3px 10px; border-radius: 4px 4px 0 0; }
             </style>
             """
+
+            def _tabla(titulo_m: str, clave_m: str) -> str:
+                return _render_matriz_3x7(
+                    titulo_m, tablas_op[clave_m], BLOQUEADAS,
+                    color_cabecera=color_op, color_etiqueta=color_op, color_texto=color_txt, fondo_celda=fondo_op,
+                )
+
+            # Lo más importante para decidir, arriba: pick-up y ocupación
+            st.markdown(css_t1 + _tabla("Pick Up (T-1)", "pickup") + _tabla("Ocup T-1", "ocupacion"), unsafe_allow_html=True)
+
+            st.markdown("**Precios de competencia (T-1)**")
+            html_comp = css_t1
             for code in ["FR", "UX", "VY", "U2"]:
                 if code in precios_comp:
                     html_comp += _render_bloque_competidor_t1(code, precios_comp[code], BLOQUEADAS, COLORES_OPERADOR[code])
             st.markdown(html_comp, unsafe_allow_html=True)
 
-        with col_der:
-            st.markdown("**Tu operativa y seguimiento (T-1)**")
-            html_ops = """
-            <style>
-              table.matriz-3x7 { border-collapse: collapse; width: 100%; font-size: 12px; margin-bottom: 12px; }
-              table.matriz-3x7 th, table.matriz-3x7 td { border: 1px solid #cbd5e1; padding: 5px; text-align: center; }
-              td.celda-bloqueada { background: #cbd5e1 !important; }
-            </style>
-            """
-            for titulo_m, clave_m in [
-                ("Precios (T-1)", "precios"),
-                ("AU (T-1)", "au"),
-                ("Pick Up (T-1)", "pickup"),
-                ("Ocup T-1", "ocupacion"),
-                ("IM T-1", "im_actual"),
-                ("Rev tiquet T-1", "rev_tiquet"),
-                ("Rev Total T-1", "rev_actual"),
-            ]:
-                html_ops += _render_matriz_3x7(
-                    titulo_m,
-                    tablas_op[clave_m],
-                    BLOQUEADAS,
-                    color_cabecera=color_op,
-                    color_etiqueta=color_op,
-                    color_texto=color_txt,
-                    fondo_celda=fondo_op,
-                )
-            st.markdown(html_ops, unsafe_allow_html=True)
-
+            st.markdown("**Más datos de tu operativa (T-1)**")
+            st.markdown(
+                css_t1
+                + "".join(
+                    _tabla(t, c)
+                    for t, c in [
+                        ("IM T-1", "im_actual"),
+                        ("Precios (T-1)", "precios"),
+                        ("AU (T-1)", "au"),
+                        ("Rev tiquet T-1", "rev_tiquet"),
+                        ("Rev Total T-1", "rev_actual"),
+                    ]
+                ),
+                unsafe_allow_html=True,
+            )
 
 def main() -> None:
     st.set_page_config(page_title="RevMan Multijugador", layout="wide")
     st.markdown(pie_html_streamlit(), unsafe_allow_html=True)
     estado = cargar_estado()
+    render_cronometro(estado)
 
     with st.sidebar:
         st.title("RevMan Multijugador")
