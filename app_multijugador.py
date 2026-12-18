@@ -774,22 +774,26 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
     ya_enviada = op_code in estado.get("jugadas_pendientes", {})
     jugada_base = obtener_ultima_jugada_operador(estado, op)
 
+    caja_turno = (
+        f"<div style=\"background:{fondo_op};border:1px solid {borde_op};border-left:4px solid {color_op};padding:8px 14px;"
+        f"border-radius:8px;font-size:13px;\"><b>Instrucciones Turno {turno_act}:</b> Ajusta tus <b>Precios</b> (enteros ≥ 0 €), "
+        f"tu límite <b>AU</b> (1–{CAPACIDAD_MAXIMA}) y el <b>Precio de asiento</b> (0,00 € – 15,00 €). "
+        "Las casillas sombreadas no operan.</div>"
+    )
     if turno_act == 1 and not ya_enviada:
         st.info(resumen_turno1_md(op_code))
         with st.expander("📖 Instrucciones del Turno 1: cómo funciona el juego y qué debes hacer (léelas antes de jugar)", expanded=True):
             st.markdown(instrucciones_jugador_md(op_code, total_t, turno1=True))
-    elif st.button("📖 Cómo se juega (instrucciones)", key=f"guia_{op_code}_{turno_act}"):
-        dialogo_guia_jugador(op_code, total_t, turno_act == 1)
-
-    if not ya_enviada:
-        st.markdown(
-            f"""
-            <div style="background:{fondo_op};border-left:4px solid {color_op};border:1px solid {borde_op};padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:13px;">
-              <b>Instrucciones Turno {turno_act}:</b> Ajusta tus <b>Precios</b> (enteros ≥ 0 €), tu límite <b>AU</b> (1–{CAPACIDAD_MAXIMA}) y el <b>Precio de asiento</b> (0,00 € – 15,00 €). Las casillas sombreadas no operan.
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.markdown(caja_turno, unsafe_allow_html=True)
+    else:
+        # botón de guía y recordatorio del turno en una sola fila (ahorra altura)
+        cab1, cab2 = st.columns([1.9, 4.1], vertical_alignment="center")
+        with cab1:
+            if st.button("📖 Cómo se juega", key=f"guia_{op_code}_{turno_act}", width="stretch"):
+                dialogo_guia_jugador(op_code, total_t, turno_act == 1)
+        with cab2:
+            if not ya_enviada:
+                st.markdown(caja_turno, unsafe_allow_html=True)
 
     if historial:
         col_t1, col_main = st.columns([1, 1.15])
@@ -797,7 +801,7 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
         col_t1, col_main = None, st.container()
 
     with col_main:
-        with st.container(key="panel_jugada" if historial else "panel_jugada_libre"):
+        with st.container(key="panel_jugada" if historial else "panel_jugada_libre", **({"height": 700, "border": False} if historial else {})):
             if ya_enviada:
                 st.info(
                     f"Tu jugada para el **Turno {turno_act}** ya ha sido enviada al Game Master. "
@@ -853,12 +857,12 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                     )
 
                     st.markdown(css_matriz_jugada(), unsafe_allow_html=True)
-                    ANCHOS = [0.75] + [1.0] * 7
+                    ANCHOS = [0.8] + [1.0] * 7
                     entradas_form = []
                     with st.container(key="matriz_jugada"):
                         hdr_cols = st.columns(ANCHOS)
                         hdr_cols[0].markdown(
-                            f"<div style='background:{color_op};color:{color_txt};padding:7px 4px;border-radius:6px;font-weight:800;text-align:center;font-size:.85rem;'>Franja</div>",
+                            f"<div style='background:{color_op};color:{color_txt};padding:7px 4px;border-radius:6px;font-weight:800;text-align:center;font-size:.85rem;'>€ / AU</div>",
                             unsafe_allow_html=True,
                         )
                         for idx, d in enumerate(DIAS_LISTA):
@@ -869,10 +873,14 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
 
                         for f_idx, h in enumerate(HORARIOS_LISTA):
                             h_val = h.value
+                            st.markdown(
+                                f"<div class='rm-franja' style='background:{color_op};color:{color_txt};'>{h_val.capitalize()}</div>",
+                                unsafe_allow_html=True,
+                            )
                             row_cols = st.columns(ANCHOS)
                             with row_cols[0]:
-                                st.text_input("Franja", value=h_val.capitalize(), disabled=True, label_visibility="hidden", key=f"lblf_{op_code}_{turno_act}_{f_idx}")
-                                st.text_input("Dato", value="€ · AU", disabled=True, label_visibility="hidden", key=f"lbld_{op_code}_{turno_act}_{f_idx}")
+                                st.text_input("Franja", value="€", disabled=True, label_visibility="hidden", key=f"lblf_{op_code}_{turno_act}_{f_idx}")
+                                st.text_input("Dato", value="AU", disabled=True, label_visibility="hidden", key=f"lbld_{op_code}_{turno_act}_{f_idx}")
                             for d_idx, _ in enumerate(DIAS_LISTA):
                                 with row_cols[d_idx + 1]:
                                     if (h_val, d_idx) in BLOQUEADAS:
@@ -929,7 +937,7 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                         st.rerun()
     if historial and col_t1 is not None:
         with col_t1:
-            with st.container(key="panel_t1"):
+            with st.container(key="panel_t1", height=700, border=False):
                 ultimo_reg = historial[-1]
                 prev_t = int(ultimo_reg["turno"])
                 datos_op = ultimo_reg["operadores"][op_code]
@@ -945,7 +953,7 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                     ("Ingresos acum.", fmt_eur(datos_op["ingresos_acum"])),
                 ]
                 st.markdown(
-                    "<style>.rm-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:2px 0 12px 0;}"
+                    "<style>.rm-kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:2px 0 12px 0;}"
                     f".rm-kpi{{background:{fondo_op};border:1px solid {borde_op};border-left:4px solid {color_op};border-radius:8px;padding:6px 10px;}}"
                     ".rm-kpi small{display:block;font-size:11px;color:#64748b;line-height:1.2;}"
                     f".rm-kpi b{{font-size:17px;color:{color_op};line-height:1.25;white-space:nowrap;}}</style>"
