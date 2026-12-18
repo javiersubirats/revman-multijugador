@@ -185,3 +185,43 @@ def css_tema(op_code: str) -> str:
       div[data-testid="stSidebar"] {{ border-right: 4px solid var(--rm-primary); }}
     </style>
     """
+
+
+def css_matriz_jugada() -> str:
+    """Estilos de la pantalla de decisión del jugador.
+
+    * Matriz: las etiquetas de franja y las casillas «No opera» son campos de texto desactivados con el mismo tipo de
+      widget (y la misma estructura de etiqueta) que los campos numéricos, de modo que **su altura coincide siempre**.
+    * Paneles: la columna de datos T-1 y la de decisión se desplazan de forma independiente (solo en pantallas anchas).
+    """
+    return """
+    <style>
+      .st-key-matriz_jugada [data-testid="stVerticalBlock"] { gap: .35rem; }
+      .st-key-matriz_jugada [data-testid="stHorizontalBlock"] { gap: .4rem; }
+      .st-key-matriz_jugada [data-testid="stWidgetLabel"] p { font-size: .76rem; font-weight: 700; white-space: nowrap; margin-bottom: 0; }
+      .st-key-matriz_jugada input { text-align: center; font-weight: 700; }
+      .st-key-matriz_jugada [class*="st-key-lbl"] input,
+      .st-key-matriz_jugada [class*="st-key-blq"] input {
+        opacity: 1 !important; -webkit-text-fill-color: currentColor !important;
+        font-weight: 800; background: transparent !important; cursor: default;
+      }
+      .st-key-matriz_jugada [class*="st-key-lbl"] [data-baseweb="input"],
+      .st-key-matriz_jugada [class*="st-key-lbl"] [data-baseweb="base-input"] {
+        background: var(--rm-primary) !important; border-color: var(--rm-primary) !important;
+      }
+      .st-key-matriz_jugada [class*="st-key-lbl"] input { color: var(--rm-on-primary) !important; }
+      .st-key-matriz_jugada [class*="st-key-blq"] [data-baseweb="input"],
+      .st-key-matriz_jugada [class*="st-key-blq"] [data-baseweb="base-input"] {
+        background: #cbd5e1 !important; border-color: #cbd5e1 !important;
+      }
+      .st-key-matriz_jugada [class*="st-key-blq"] input { color: #475569 !important; }
+
+      .st-key-panel_t1, .st-key-panel_jugada {
+        height: calc(100vh - 120px); min-height: 460px; overflow-y: auto; padding: 0 12px 16px 2px;
+      }
+      .st-key-panel_t1 { border-right: 1px solid #e2e8f0; }
+      @media (max-width: 900px) {
+        .st-key-panel_t1, .st-key-panel_jugada { height: auto !important; min-height: 0 !important; overflow: visible !important; border-right: 0; }
+      }
+    </style>
+    """

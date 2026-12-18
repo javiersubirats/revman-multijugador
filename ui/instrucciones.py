@@ -244,7 +244,8 @@ Dirigirás tu compañía durante **{total_turnos} turnos**. Gana quien consiga e
    * tus tablas por casilla: precios, AU, pick-up, ocupación, IM e ingresos.
 
    Estos datos de T-1 aparecen **a la izquierda de tu pantalla** (con el pick-up y la ocupación arriba del todo) para que los
-   tengas a la vista mientras decides en la matriz de la derecha.
+   tengas a la vista mientras decides en la matriz de la derecha. **Cada columna se desplaza por separado**: puedes bajar los
+   datos de T-1 sin mover tu matriz, y al revés.
 4. Con esa información decide el siguiente turno. Repite hasta el último turno.
 5. Al terminar recibirás un **informe personal** con lo que ocurrió, tus posibles fallos y puntos de mejora, y verás el
    ranking final con costes y beneficios.
