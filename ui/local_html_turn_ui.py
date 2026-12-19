@@ -2,6 +2,8 @@
 # Licencia: CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/)
 from __future__ import annotations
 
+import re
+
 from pathlib import Path
 from typing import Optional
 
@@ -30,6 +32,20 @@ def _fmt_precio_entero_eur(valor: float | int) -> str:
     return f"{n:,}".replace(",", ".") + " €"
 
 
+def _compacta_importe(v: object) -> str:
+    """'1.234,60 €' -> '1.235 €' si el importe es de 4 cifras o más (cabe en columnas estrechas); solo para mostrar."""
+    m = re.fullmatch(r"\s*(-?[\d\.]+),(\d{2})\s*€\s*", str(v))
+    if not m:
+        return str(v)
+    try:
+        euros = round(float(m.group(1).replace(".", "") + "." + m.group(2)))
+    except ValueError:
+        return str(v)
+    if abs(euros) < 1000:
+        return str(v)
+    return f"{euros:,}".replace(",", ".") + " €"
+
+
 def _render_matriz_3x7(
     titulo: str,
     matriz_valores: dict[str, list[str]],
@@ -50,14 +66,15 @@ def _render_matriz_3x7(
                 celdas.append("<td class='celda-bloqueada'></td>")
             else:
                 v = vals[idx] if idx < len(vals) else ""
-                celdas.append(f"<td class='celda-dato' style='background:{fondo_celda};'>{v}</td>")
+                celdas.append(f"<td class='celda-dato' style='background:{fondo_celda};'>{_compacta_importe(v)}</td>")
         filas_html.append(
             f"<tr><th class='th-horario' style='background:{color_etiqueta};color:{color_texto};'>{h_val}</th>{''.join(celdas)}</tr>"
         )
 
     return f"""
   <div class="tabla-bloque">
-    <table class="matriz-3x7">
+    <table class="matriz-3x7 matriz-alineada">
+      <colgroup><col style="width:25%">{"".join('<col style="width:10.714%">' for _ in range(7))}</colgroup>
       <thead>
         <tr>
           <th class="th-titulo" style="background:{color_cabecera};color:{color_texto};">{titulo}</th>
@@ -250,6 +267,8 @@ class GeneradorInterfazTurnoLocal:
     .barra {{ background: #f8fafc; border: 1px solid {borde_celda_op}; padding: 12px; border-radius: 8px; margin-bottom: 14px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }}
     .tabla-bloque {{ margin: 10px 0 16px 0; }}
     table.matriz-input, table.matriz-3x7 {{ border-collapse: collapse; width: 100%; font-size: 12px; }}
+    table.matriz-alineada {{ table-layout: fixed; }}
+    table.matriz-alineada th, table.matriz-alineada td {{ padding: 6px 3px; overflow: hidden; }}
     table.matriz-input th, table.matriz-input td,
     table.matriz-3x7 th, table.matriz-3x7 td {{ border: 1px solid #cbd5e1; padding: 6px; text-align: center; }}
     table.matriz-input thead th {{ background: {color_op}; color: {color_txt_op}; font-weight: 700; }}

@@ -968,7 +968,9 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                   table.matriz-3x7 { border-collapse: collapse; width: 100%; font-size: 12px; margin-bottom: 12px; }
                   table.matriz-3x7 th, table.matriz-3x7 td { border: 1px solid #cbd5e1; padding: 5px; text-align: center; }
                   td.celda-bloqueada { background: #cbd5e1 !important; }
-                  table.matriz-3x7 th.th-titulo { text-align: left; font-size: 13px; font-weight: 800; padding: 5px 8px; }
+                  table.matriz-3x7 th.th-titulo { text-align: left; font-size: 12px; font-weight: 800; padding: 5px 8px; }
+                  table.matriz-alineada { table-layout: fixed; }
+                  table.matriz-alineada th, table.matriz-alineada td { padding: 5px 3px; overflow: hidden; }
                   table.matriz-3x7 th, table.matriz-3x7 td { font-variant-numeric: tabular-nums; }
                   .comp-badge { display: inline-block; font-weight: 700; font-size: 12px; padding: 3px 10px; border-radius: 4px 4px 0 0; }
                 </style>
