@@ -397,7 +397,7 @@ def test_etiquetas_citadas_en_las_guias_existen_en_la_app():
     for etiqueta in ("Ejecutar Turno", "Guardar configuración de sala", "Reiniciar partida desde Turno 1",
                      "Completar operadores pendientes con IA si faltan", "Desbloquear", "Descargar backup de partida",
                      "Restaurar partida desde archivo", "Refrescar", "Actualizar estado", "Enviar jugada Turno",
-                     "Rellenar la matriz: precio y AU, solo precio o solo AU", "Rellenar solo precio", "Rellenar solo AU", "Rellenar precio y AU", "Reiniciar cronómetro del turno", "Configuración de sala, PINs y operadores IA",
+                     "Rellenar la matriz: precio y AU, solo precio o solo AU", "Rellenar solo precio", "Rellenar solo AU", "Rellenar precio y AU", "Reiniciar cronómetro del turno", "Gráfica de precios medios visible para los jugadores", "Configuración de sala, PINs y operadores IA",
                      "Backup y Restauración de Partida", "Selecciona tu rol", "PIN de acceso", "Descargar todos los informes"):
         assert etiqueta in app, etiqueta
 
@@ -450,3 +450,10 @@ def test_reloj_se_crea_si_falta_o_esta_danado(tmp_path):
     assert cargar_reloj(ruta, 3, ahora=50.0)["turno"] == 3 and ruta.exists()
     ruta.write_text("{roto", encoding="utf-8")
     assert cargar_reloj(ruta, 1, ahora=60.0)["inicio_partida"] == 60.0
+
+
+def test_guias_mencionan_la_grafica_de_precios():
+    from ui.instrucciones import instrucciones_gm_md, instrucciones_jugador_md
+
+    assert "Gráfica de precios medios visible para los jugadores" in instrucciones_gm_md()
+    assert "evolución del precio medio" in instrucciones_jugador_md("UX", turno1=False)

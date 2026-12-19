@@ -101,6 +101,7 @@ def _estado_inicial() -> dict[str, Any]:
         "ia_operadores": {"UX": False, "FR": False, "U2": False, "VY": False},
         "total_turnos": 10,
         "demanda_base": float(DEMANDA_BASE_DEFAULT),
+        "opciones": {"grafica_precios": True},
         "turno_actual": 1,
         "finalizada": False,
         "jugadas_pendientes": {},
@@ -601,7 +602,7 @@ def dialogo_guia_jugador(op_code: str, total_turnos: int, turno1: bool) -> None:
 
 def render_vista_gamemaster(estado: dict[str, Any]) -> None:
     st.markdown("## Panel del Game Master (Ejecutor)")
-    g1, g2, g3, _g4 = st.columns([1.2, 1.2, 1.4, 2])
+    g1, g2, g3, g4 = st.columns([1.2, 1.2, 1.4, 2])
     with g1:
         if st.button("📖 Instrucciones completas", key="abrir_guia_gm", type="primary", width="stretch"):
             dialogo_guia_gm(int(estado.get("total_turnos", 10)), float(estado.get("demanda_base", DEMANDA_BASE_DEFAULT)))
@@ -616,6 +617,19 @@ def render_vista_gamemaster(estado: dict[str, Any]) -> None:
     with g3:
         if st.button("⏱ Reiniciar cronómetro del turno", key="reiniciar_reloj_turno", width="stretch"):
             reiniciar_turno(_ruta_reloj(), int(estado.get("turno_actual", 1)))
+            st.rerun()
+    with g4:
+        visible_actual = bool((estado.get("opciones") or {}).get("grafica_precios", True))
+        visible_nuevo = st.toggle(
+            "Gráfica de precios medios visible para los jugadores",
+            value=visible_actual,
+            key="toggle_grafica_precios",
+        )
+        if visible_nuevo != visible_actual:
+            with FILE_LOCK:
+                fresco = cargar_estado()
+                fresco.setdefault("opciones", {})["grafica_precios"] = bool(visible_nuevo)
+                guardar_estado(fresco)
             st.rerun()
 
     with st.expander("Backup y Restauración de Partida (Recomendado para pausas entre días)", expanded=False):
@@ -1007,6 +1021,15 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                     ),
                     unsafe_allow_html=True,
                 )
+
+                if (estado.get("opciones") or {}).get("grafica_precios", True):
+                    st.markdown("**Evolución de precios medios ofertados (todas las compañías)**")
+                    df_pm = construir_dataframes_evolucion(historial).get("precios_medios")
+                    if df_pm is not None and len(df_pm) >= 2:
+                        st.line_chart(df_pm, color=_colores_columnas(df_pm), height=260)
+                        st.caption("Precio medio de los 17 vuelos de cada compañía en cada turno, hasta T-1.")
+                    else:
+                        st.caption("La gráfica aparecerá cuando haya al menos dos turnos jugados.")
 
 def main() -> None:
     st.set_page_config(page_title="RevMan Multijugador", layout="wide")

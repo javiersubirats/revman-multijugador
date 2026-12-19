@@ -111,6 +111,9 @@ En el panel del Game Master, en el desplegable *Configuración de sala, PINs y o
 * **Demanda base por celda** (por defecto {demanda_base:,.0f}): controla la **escasez de mercado**. Con valores altos hay más demanda
   que plazas y los precios altos se toleran; con valores bajos sobran plazas y la guerra de precios es más dura.
   Recomendación: déjala en {DEMANDA_BASE_DEFAULT:,.0f} la primera vez.
+* **Gráfica de precios medios visible para los jugadores** (interruptor en la fila de botones de arriba): muestra, al final del panel
+  de datos T-1, la evolución del precio medio ofertado de las cuatro compañías. Por defecto está visible; apágala si quieres que los
+  jugadores decidan sin ver la tendencia de la competencia. Se aplica al instante.
 * **Controlado por IA (por compañía):** esa compañía juega sola. Útil si faltan jugadores o para pruebas.
 * **Guardar configuración de sala:** aplica los cambios sin reiniciar el turno actual.
 * **Reiniciar partida desde Turno 1:** borra el historial y empieza de cero con la configuración indicada.
@@ -244,7 +247,8 @@ Dirigirás tu compañía durante **{total_turnos} turnos**. Gana quien consiga e
    * tus tablas por casilla: precios, AU, pick-up, ocupación, IM e ingresos.
 
    Estos datos de T-1 aparecen **a la izquierda de tu pantalla** (con el pick-up y la ocupación arriba del todo) para que los
-   tengas a la vista mientras decides en la matriz de la derecha. **Cada columna se desplaza por separado**: puedes bajar los
+   tengas a la vista mientras decides en la matriz de la derecha. Si el Game Master lo permite, al final de ese panel verás una
+   **gráfica con la evolución del precio medio de todas las compañías**. **Cada columna se desplaza por separado**: puedes bajar los
    datos de T-1 sin mover tu matriz, y al revés.
 4. Con esa información decide el siguiente turno. Repite hasta el último turno.
 5. Al terminar recibirás un **informe personal** con lo que ocurrió, tus posibles fallos y puntos de mejora, y verás el
