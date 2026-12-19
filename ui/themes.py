@@ -208,7 +208,7 @@ def css_matriz_jugada() -> str:
       .st-key-matriz_jugada [class*="st-key-lbl"] input,
       .st-key-matriz_jugada [class*="st-key-blq"] input {
         opacity: 1 !important; -webkit-text-fill-color: #1e293b !important; color: #1e293b !important;
-        font-weight: 800; font-size: .78rem; padding-left: .2rem !important; padding-right: .2rem !important;
+        font-weight: 800; font-size: .74rem; padding-left: .15rem !important; padding-right: .15rem !important;
         text-overflow: clip; cursor: default;
       }
       .st-key-matriz_jugada [class*="st-key-lbl"] [data-testid="stWidgetLabel"],
@@ -216,7 +216,7 @@ def css_matriz_jugada() -> str:
       .st-key-matriz_jugada [class*="st-key-blq"] [data-testid="stWidgetLabel"] * { opacity: 1 !important; color: #1e293b !important; }
       .st-key-matriz_jugada [class*="st-key-lbl"] div:has(> input) { box-shadow: inset 5px 0 0 var(--rm-primary); background: var(--rm-soft) !important; }
       .st-key-matriz_jugada [class*="st-key-blq"] div:has(> input) { background: #cbd5e1 !important; }
-      .st-key-matriz_jugada [class*="st-key-blq"] input { -webkit-text-fill-color: #475569 !important; color: #475569 !important; }
+      .st-key-matriz_jugada [class*="st-key-blq"] input { -webkit-text-fill-color: #475569 !important; color: #475569 !important; font-size: .6rem !important; }
 
       .rm-franja { border-radius: 8px; font-weight: 800; font-size: .85rem; padding: 4px 12px; margin: .45rem 0 .1rem 0;
                    background: var(--rm-primary); color: var(--rm-on-primary); }

@@ -857,7 +857,7 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                     )
 
                     st.markdown(css_matriz_jugada(), unsafe_allow_html=True)
-                    ANCHOS = [0.8] + [1.0] * 7
+                    ANCHOS = [1.0] + [1.0] * 7
                     entradas_form = []
                     with st.container(key="matriz_jugada"):
                         hdr_cols = st.columns(ANCHOS)
@@ -879,13 +879,13 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                             )
                             row_cols = st.columns(ANCHOS)
                             with row_cols[0]:
-                                st.text_input("Franja", value="€", disabled=True, label_visibility="hidden", key=f"lblf_{op_code}_{turno_act}_{f_idx}")
-                                st.text_input("Dato", value="AU", disabled=True, label_visibility="hidden", key=f"lbld_{op_code}_{turno_act}_{f_idx}")
+                                st.text_input("Fila precio", value="Precio", disabled=True, label_visibility="collapsed", key=f"lblf_{op_code}_{turno_act}_{f_idx}")
+                                st.text_input("Fila AU", value="AU", disabled=True, label_visibility="collapsed", key=f"lbld_{op_code}_{turno_act}_{f_idx}")
                             for d_idx, _ in enumerate(DIAS_LISTA):
                                 with row_cols[d_idx + 1]:
                                     if (h_val, d_idx) in BLOQUEADAS:
-                                        st.text_input("Precio €", value="No opera", disabled=True, key=f"blq1_{op_code}_{turno_act}_{f_idx}_{d_idx}")
-                                        st.text_input("AU", value="—", disabled=True, key=f"blq2_{op_code}_{turno_act}_{f_idx}_{d_idx}")
+                                        st.text_input("No opera (precio)", value="No opera", disabled=True, label_visibility="collapsed", key=f"blq1_{op_code}_{turno_act}_{f_idx}_{d_idx}")
+                                        st.text_input("No opera (AU)", value="—", disabled=True, label_visibility="collapsed", key=f"blq2_{op_code}_{turno_act}_{f_idx}_{d_idx}")
                                     else:
                                         p_def, au_def = valores_prev.get((h_val, d_idx), (75, 120))
                                         p_in = st.number_input(
@@ -893,6 +893,7 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                                             min_value=0,
                                             step=1,
                                             value=int(p_def),
+                                            label_visibility="collapsed",
                                             key=f"p_{op_code}_{turno_act}_{h_val}_{d_idx}",
                                         )
                                         au_in = st.number_input(
@@ -901,6 +902,7 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                                             max_value=CAPACIDAD_MAXIMA,
                                             step=1,
                                             value=int(au_def),
+                                            label_visibility="collapsed",
                                             key=f"au_{op_code}_{turno_act}_{h_val}_{d_idx}",
                                         )
                                         entradas_form.append({
@@ -910,7 +912,7 @@ def render_vista_jugador(estado: dict[str, Any], op: Operador) -> None:
                                             "precio": int(p_in),
                                             "au": int(au_in),
                                         })
-                    st.caption("En cada casilla: arriba el **precio** (€) y debajo el **AU** (asientos que autorizas vender en este turno).")
+                    st.caption("Cada franja tiene dos filas: la de arriba es el **precio** (€) y la de abajo el **AU** (asientos que autorizas vender en este turno).")
 
                     enviado_btn = st.form_submit_button(f"Enviar jugada Turno {turno_act}", type="primary", width="stretch")
                     if enviado_btn:
