@@ -457,3 +457,13 @@ def test_guias_mencionan_la_grafica_de_precios():
 
     assert "Gráfica de precios medios visible para los jugadores" in instrucciones_gm_md()
     assert "evolución del precio medio" in instrucciones_jugador_md("UX", turno1=False)
+
+
+def test_colas_de_la_red_completas():
+    """Las siete colas de la red (cuatro actuales más IB, SL y AR) están en el repositorio y pesan poco."""
+    from ui.themes import DIR_COLAS
+
+    for codigo in ("UX", "FR", "U2", "VY", "IB", "SL", "AR"):
+        ruta = DIR_COLAS / f"{codigo}.png"
+        assert ruta.is_file(), codigo
+        assert ruta.stat().st_size < 300_000, codigo
