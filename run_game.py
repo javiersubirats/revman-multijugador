@@ -41,14 +41,17 @@ def fmt_precio_entero_eur(valor: float | int) -> str:
     return f"{n:,}".replace(",", ".") + " €"
 
 
-# Personalidad comercial de cada compañía controlada por la IA.
+from engine.red import cargar_red  # noqa: E402
+
+_RED = cargar_red()
+_RUTA_PRINCIPAL = _RED.ruta_principal()
+
+# Personalidad comercial de cada compañía controlada por la IA (valores en config/red_actual.json).
 # mult: nivel de precio vs. referencia | amp: cuánto sube el precio en celdas de negocio
 # au_ini / au_fin: límite de venta al inicio / al final del horizonte | asiento: precio de asiento
 PERFILES_IA: dict[Operador, dict[str, float]] = {
-    Operador.FR: {"mult": 0.85, "amp": 0.25, "au_ini": 140, "au_fin": 180, "asiento": 12.0},
-    Operador.U2: {"mult": 0.98, "amp": 0.40, "au_ini": 110, "au_fin": 170, "asiento": 9.0},
-    Operador.VY: {"mult": 1.00, "amp": 0.40, "au_ini": 100, "au_fin": 170, "asiento": 8.0},
-    Operador.UX: {"mult": 1.05, "amp": 0.55, "au_ini": 80, "au_fin": 160, "asiento": 7.0},
+    Operador(c): dict(_RED.aerolineas[c].rutas[_RUTA_PRINCIPAL.id].perfil_ia)
+    for c in _RED.aerolineas_de_ruta(_RUTA_PRINCIPAL.id)
 }
 
 

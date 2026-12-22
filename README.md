@@ -58,6 +58,10 @@ para el negocio tardío y subir precio al acercarse la salida supera a un precio
   en los turnos siguientes queda disponible con el botón *Cómo se juega*.
 - Los textos están en `ui/instrucciones.py` y un test comprueba que las etiquetas citadas existen en la app.
 
+## Configuración de la red (rama `red-multiruta`)
+
+Rutas, aerolíneas, alianzas, mercados y todos los parámetros del modelo de demanda, los costes (CASK) y los perfiles de la IA se leen de `config/red_actual.json` (`engine/red.py`), que reproduce exactamente el juego actual (una ruta PAR–MAD con UX, FR, U2 y VY). La misma estructura admite varias rutas y alianzas; el archivo se valida al cargarlo y `tests/test_regresion_ruta_actual.py` garantiza que los resultados del juego actual no cambian.
+
 ## Identidad visual por aerolínea
 
 Cada jugador ve su pantalla con los **colores corporativos** y una **cola de avión** estilizada
@@ -97,6 +101,8 @@ python -m pytest
 - `app_multijugador.py` — app Streamlit multijugador.
 - `run_game.py` — motor de simulación y modo local.
 - `domain/models.py` — modelos de datos.
+- `engine/red.py` — configuración de la red (rutas, aerolíneas, alianzas, mercados) y su validación.
+- `config/red_actual.json` — configuración del juego actual.
 - `engine/costs_and_profit.py` — costes y beneficio.
 - `engine/demand.py` — modelo de demanda v2 (segmentos, opción exterior, recaptura).
 - `engine/debrief.py` — informes finales (y redacción opcional con IA).

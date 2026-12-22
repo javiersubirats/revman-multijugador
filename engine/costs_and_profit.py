@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Dict, Optional
 
 from domain.models import Operador
+from engine.red import cargar_red
 
 
 @dataclass
@@ -27,25 +28,24 @@ class CierrePartidaFinanciero:
     detalle_por_operador: Dict[Operador, ResumenFinancieroOperador]
 
 
-# CASK total orientativo (2025/2026) en EUR por asiento (céntimos € / 100)
+# CASK por aerolínea (EUR por asiento-km). Valores en ``config/red_actual.json``: CASK total orientativo (2025/2026) y
+# CASK sin combustible. Las claves siguen siendo los miembros de ``Operador`` mientras dure la migración a la red.
+_RED = cargar_red()
+_RUTA = _RED.ruta_principal()
+_COD = _RED.aerolineas_de_ruta(_RUTA.id)
+
 CASK_TOTAL_EUR_POR_ASIENTO: Dict[Operador, float] = {
-    Operador.FR: 0.0415,  # ~4,0 - 4,3 cént. € (ULCC, base 0%)
-    Operador.VY: 0.0590,  # ~5,6 - 6,2 cént. € (Low Cost hub, +35% a +50% vs FR)
-    Operador.U2: 0.0695,  # ~6,5 - 7,4 cént. € (Aeropuerto primario, +55% a +75% vs FR)
-    Operador.UX: 0.0770,  # ~7,2 - 8,2 cént. € (Red / Hybrid-Legacy ST/MT, +75% a +95% vs FR)
+    Operador(c): _RED.aerolineas[c].rutas[_RUTA.id].cask for c in _COD
 }
 
 CASK_EX_FUEL_EUR_POR_ASIENTO: Dict[Operador, float] = {
-    Operador.FR: 0.0250,  # ~2,4 - 2,6 cént. €
-    Operador.VY: 0.0430,  # ~4,2 - 4,4 cént. €
-    Operador.U2: 0.0510,  # ~4,8 - 5,4 cént. €
-    Operador.UX: 0.0590,  # ~5,5 - 6,3 cént. €
+    Operador(c): _RED.aerolineas[c].rutas[_RUTA.id].cask_ex_fuel for c in _COD
 }
 
 
 def calcular_costes_base_por_operador(
-    capacidad_vuelo: int = 180,
-    distance: int = 1200,
+    capacidad_vuelo: int = _RUTA.plazas,
+    distance: int = int(_RUTA.distancia_km),
     usar_ex_fuel: bool = False,
     cask_por_operador: Optional[Dict[Operador, float]] = None,
 ) -> Dict[Operador, float]:
@@ -58,9 +58,9 @@ def calcular_costes_base_por_operador(
 class CalculadorCostesYBeneficio:
     def __init__(
         self,
-        capacidad_vuelo: int = 180,
+        capacidad_vuelo: int = _RUTA.plazas,
         coste_por_asiento_disponible: bool = True,
-        slots_partida: int = 17,
+        slots_partida: int = _RUTA.n_vuelos,
         usar_ex_fuel: bool = False,
         cask_por_operador: Optional[Dict[Operador, float]] = None,
         anclar_operador: Optional[Operador] = None,
@@ -163,8 +163,8 @@ class CalculadorCostesYBeneficio:
 def resumen_desde_historial(
     historial: list,
     costes_fijos_partida: Optional[Dict[Operador, float]] = None,
-    capacidad_vuelo: int = 180,
-    slots_partida: int = 17,
+    capacidad_vuelo: int = _RUTA.plazas,
+    slots_partida: int = _RUTA.n_vuelos,
 ) -> CierrePartidaFinanciero:
     """Acumula ingresos, costes y beneficio sumando los registros por turno del historial.
 
