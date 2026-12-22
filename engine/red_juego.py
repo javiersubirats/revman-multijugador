@@ -59,8 +59,11 @@ class RedJuego:
         self.conectores: dict[str, tuple[str, str]] = {c["id"]: (c["corto"], c["largo"]) for c in conectores}
         self.cc: dict[str, dict[str, float]] = {
             c["id"]: {k: float(v) for k, v in (c.get("calidad_franja") or self.cc_global).items()} for c in conectores}
-        self.vol_rel: dict[str, float] = {
-            c["id"]: float(c.get("volumen_relativo", con.get("volumen_relativo", 1.0))) for c in conectores}
+        # Si el conector (o la conexión) define volumen_relativo, el volumen deriva del largo (modo heredado).
+        # Si no, el conectante tiene demanda propia: la demanda_base de su mercado.
+        self.vol_rel: dict[str, Optional[float]] = {
+            c["id"]: (float(c.get("volumen_relativo", con["volumen_relativo"]))
+                      if ("volumen_relativo" in c or "volumen_relativo" in con) else None) for c in conectores}
         self.ods: tuple[str, ...] = tuple(self.cortos + self.largos + list(self.conectores))
         self.alianzas = {a.id: a for a in self.red.alianzas}
         self.aer: dict[tuple[str, str], str] = {(al.id, r): a for al in self.alianzas.values() for a, r in al.miembros}
@@ -76,10 +79,14 @@ class RedJuego:
                 ql = self.red.aerolineas[self.aer[(aid, rl)]].rutas[rl].calidad
                 calidad3[aid] = {seg: math.sqrt(qs[seg] * ql[seg]) for seg in m3.demanda.segmentos}
             self.modelos[oid] = ModeloDemanda(m3.demanda, calidad3, ruta3.plazas, ruta3.bloqueadas)
-            # volumen del conectante: proporcional al del largo radio
+            m = self.modelos[oid]
+            if self.vol_rel[oid] is None:
+                # demanda propia del mercado conectante: independiente de la de sus tramos
+                self.base3[oid] = m3.demanda.demanda_base
+                continue
+            # modo heredado: volumen proporcional al del largo radio
             p2 = self.red.mercado(rl).demanda
             total2 = p2.demanda_base * sum(p2.distribuciones[self.red.ruta(rl).franjas[0]])
-            m = self.modelos[oid]
             pesos = sum(m.peso_celda(h, d) * self.cc[oid].get(h, 0.0) for h in m.franjas for d in range(7))
             self.base3[oid] = self.vol_rel[oid] * total2 / pesos if pesos else 0.0
 

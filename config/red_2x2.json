@@ -921,7 +921,7 @@
    "tipo": "conectante",
    "ruta": "PAR-MAD",
    "demanda": {
-    "demanda_base": 560.0,
+    "demanda_base": 750.0,
     "demanda_base_legacy_min": 100000.0,
     "precio_ref_base": 950.0,
     "mult_ref_franja": {
@@ -1038,7 +1038,7 @@
    "tipo": "conectante",
    "ruta": "PAR-MAD",
    "demanda": {
-    "demanda_base": 560.0,
+    "demanda_base": 700.0,
     "demanda_base_legacy_min": 100000.0,
     "precio_ref_base": 800.0,
     "mult_ref_franja": {
@@ -1155,7 +1155,7 @@
    "tipo": "conectante",
    "ruta": "ROM-MAD",
    "demanda": {
-    "demanda_base": 560.0,
+    "demanda_base": 750.0,
     "demanda_base_legacy_min": 100000.0,
     "precio_ref_base": 970.0,
     "mult_ref_franja": {
@@ -1272,7 +1272,7 @@
    "tipo": "conectante",
    "ruta": "ROM-MAD",
    "demanda": {
-    "demanda_base": 560.0,
+    "demanda_base": 700.0,
     "demanda_base_legacy_min": 100000.0,
     "precio_ref_base": 820.0,
     "mult_ref_franja": {
@@ -1391,7 +1391,6 @@
    "medio dia": 0.8,
    "tarde": 0.0
   },
-  "volumen_relativo": 1.0,
   "reparto_millas": true,
   "cortos": [
    "PAR-MAD",
@@ -1405,26 +1404,22 @@
    {
     "id": "PAR-EZE",
     "corto": "PAR-MAD",
-    "largo": "MAD-EZE",
-    "volumen_relativo": 0.6
+    "largo": "MAD-EZE"
    },
    {
     "id": "PAR-BOG",
     "corto": "PAR-MAD",
-    "largo": "MAD-BOG",
-    "volumen_relativo": 0.6
+    "largo": "MAD-BOG"
    },
    {
     "id": "ROM-EZE",
     "corto": "ROM-MAD",
-    "largo": "MAD-EZE",
-    "volumen_relativo": 0.6
+    "largo": "MAD-EZE"
    },
    {
     "id": "ROM-BOG",
     "corto": "ROM-MAD",
-    "largo": "MAD-BOG",
-    "volumen_relativo": 0.6
+    "largo": "MAD-BOG"
    }
   ]
  }

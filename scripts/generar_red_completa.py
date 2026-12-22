@@ -107,14 +107,15 @@ def generar_2x2() -> dict:
     mbog["demanda"]["demanda_base"] = 820.0
     mbog["demanda"]["precio_ref_base"] = 660.0
     # --- los cuatro conectantes (corto × largo). Cada largo y cada corto lo comparten dos conectantes.
-    def conectante(oid: str, corto: str, ref: float) -> dict:
+    def conectante(oid: str, corto: str, ref: float, base: float) -> dict:
         m = copy.deepcopy(por_mercado["PAR-EZE"])
         m.update({"id": oid, "ruta": corto})
         m["demanda"]["precio_ref_base"] = ref
+        m["demanda"]["demanda_base"] = base  # demanda propia del mercado conectante
         return m
 
-    mercados_con = [conectante("PAR-EZE", "PAR-MAD", 950.0), conectante("PAR-BOG", "PAR-MAD", 800.0),
-                    conectante("ROM-EZE", "ROM-MAD", 970.0), conectante("ROM-BOG", "ROM-MAD", 820.0)]
+    mercados_con = [conectante("PAR-EZE", "PAR-MAD", 950.0, 750.0), conectante("PAR-BOG", "PAR-MAD", 800.0, 700.0),
+                    conectante("ROM-EZE", "ROM-MAD", 970.0, 750.0), conectante("ROM-BOG", "ROM-MAD", 820.0, 700.0)]
     d["mercados"] = [por_mercado["PAR-MAD"], mrom, por_mercado["MAD-EZE"], mbog] + mercados_con
     for a in d["aerolineas"]:
         if "PAR-MAD" in a["rutas"]:
@@ -124,13 +125,14 @@ def generar_2x2() -> dict:
     for al in d["alianzas"]:
         (cc, _), (cl, _) = al["miembros"]
         al["miembros"] = [[cc, "PAR-MAD"], [cc, "ROM-MAD"], [cl, "MAD-EZE"], [cl, "MAD-BOG"]]
+    d["conexion"].pop("volumen_relativo", None)  # 2x2: cada conectante tiene demanda propia (demanda_base de su mercado)
     d["conexion"].update({
         "cortos": ["PAR-MAD", "ROM-MAD"], "largos": ["MAD-EZE", "MAD-BOG"],
-        # volumen de cada conectante respecto al de su largo; dos conectantes comparten cada largo
-        "conectores": [{"id": "PAR-EZE", "corto": "PAR-MAD", "largo": "MAD-EZE", "volumen_relativo": 0.6},
-                       {"id": "PAR-BOG", "corto": "PAR-MAD", "largo": "MAD-BOG", "volumen_relativo": 0.6},
-                       {"id": "ROM-EZE", "corto": "ROM-MAD", "largo": "MAD-EZE", "volumen_relativo": 0.6},
-                       {"id": "ROM-BOG", "corto": "ROM-MAD", "largo": "MAD-BOG", "volumen_relativo": 0.6}],
+        # cada conectante tiene demanda propia (demanda_base de su mercado), independiente de su largo
+        "conectores": [{"id": "PAR-EZE", "corto": "PAR-MAD", "largo": "MAD-EZE"},
+                       {"id": "PAR-BOG", "corto": "PAR-MAD", "largo": "MAD-BOG"},
+                       {"id": "ROM-EZE", "corto": "ROM-MAD", "largo": "MAD-EZE"},
+                       {"id": "ROM-BOG", "corto": "ROM-MAD", "largo": "MAD-BOG"}],
     })
     return d
 

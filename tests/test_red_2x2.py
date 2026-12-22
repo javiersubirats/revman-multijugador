@@ -64,3 +64,21 @@ def test_gestor_de_capacidad_solo_entre_largos_y_conectantes():
     g = resumen_final(RED, hist, 10)["premios"]["mejor_gestor_capacidad"]
     od = g["rol"].split(":")[1]
     assert od in RED.largos or od in RED.conectores
+
+
+def test_conectantes_tienen_demanda_propia(tmp_path):
+    import json
+    from pathlib import Path
+    from engine.red_juego import RedJuego
+    ruta = Path(__file__).resolve().parent.parent / "config" / "red_2x2.json"
+    a = RedJuego(ruta)
+    assert all(v is None for v in a.vol_rel.values())
+    raw = json.loads(ruta.read_text(encoding="utf-8"))
+    for m in raw["mercados"]:
+        if m["id"] in ("MAD-EZE", "MAD-BOG"):
+            m["demanda"]["demanda_base"] *= 2
+    otro = tmp_path / "red.json"
+    otro.write_text(json.dumps(raw), encoding="utf-8")
+    b = RedJuego(otro)
+    assert b.base3 == a.base3
+    assert a.base3["PAR-EZE"] == 750.0 and a.base3["ROM-BOG"] == 700.0
