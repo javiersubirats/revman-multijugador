@@ -133,3 +133,10 @@ Segunda aplicación, independiente del juego de una sola ruta: `streamlit run ap
 - PINs: se generan al crear la partida (los ve el Game Master) o se fijan con `REVMAN_GM_PIN` y `REVMAN_PIN_<alianza>_<mercado>` (por ejemplo `REVMAN_PIN_A2_PAREZE`). El estado se guarda en `salida_red/` (no se sube a git).
 
 **Costes y clasificación (RevMan Red):** los costes de los vuelos se cargan el día de la salida, después del último turno de venta; durante la partida solo hay ingresos. La clasificación y los resultados solo se muestran al final.
+
+### RevMan Red: interfaz completa
+- Cronómetro de turno y de partida visible para todos (`reloj.json` junto al estado); el Game Master puede reiniciar el del turno.
+- Guías integradas (Game Master y analista, con descarga) en `ui/instrucciones_red.py`.
+- Rellenado de matriz (precio y AU / solo precio / solo AU) en la vista del analista.
+- T-1: «completo» cuando todos los vuelos competidores de la casilla están llenos.
+- Informes finales de texto (analista, alianza y Game Master) en `engine/debrief_red.py`; desempate del premio de gestor de capacidad por ingresos.

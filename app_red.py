@@ -18,7 +18,10 @@ import streamlit as st
 from engine.red_juego import (
     NOMBRE_OD, OD_CONECT, OD_CORTO, OD_LARGO, ODS, RedJuego, ck, jugada_ia, resumen_final, simular_turno_red, sk,
 )
+from engine.debrief_red import informe_alianza, informe_analista, informe_gm
+from engine.reloj import CSS_CRONOMETRO, avanzar_reloj, cargar_reloj, html_cronometro, reiniciar_reloj, reiniciar_turno
 from ui.credits import pie_html_streamlit
+from ui.instrucciones_red import instrucciones_analista_md, instrucciones_gm_md
 from ui.themes import COLOR_GRAFICO, cola_html, tema
 
 RAIZ = Path(__file__).resolve().parent
@@ -92,6 +95,29 @@ def etiqueta_rol(rol: str) -> str:
     return f"{RED.nombre_alianza(aid)} · {NOMBRE_OD[od]}"
 
 
+# ----------------------------------------------------------------------------- cronómetro
+def _ruta_reloj() -> Path:
+    return ESTADO_FILE.parent / "reloj.json"
+
+
+@st.fragment(run_every=1)
+def _cronometro_vivo() -> None:
+    st.markdown(html_cronometro(cargar_reloj(_ruta_reloj())), unsafe_allow_html=True)
+
+
+@st.fragment
+def _cronometro_congelado() -> None:
+    st.markdown(html_cronometro(cargar_reloj(_ruta_reloj())), unsafe_allow_html=True)
+
+
+def render_cronometro(estado: dict[str, Any]) -> None:
+    st.markdown(CSS_CRONOMETRO, unsafe_allow_html=True)
+    if estado["fase"] == "final":
+        _cronometro_congelado()
+    else:
+        _cronometro_vivo()
+
+
 # ----------------------------------------------------------------------------- lógica de turno
 def ejecutar_turno(estado: dict[str, Any], completar_ia: bool) -> tuple[bool, str]:
     with FILE_LOCK:
@@ -115,6 +141,7 @@ def ejecutar_turno(estado: dict[str, Any], completar_ia: bool) -> tuple[bool, st
             estado["fase"] = "final"
             estado["informe"] = resumen_final(RED, estado["historial"], total)
         guardar(estado)
+        avanzar_reloj(_ruta_reloj(), estado["turno"], estado["fase"] == "final")
         return True, f"Turno {t} ejecutado" + (f" (IA completó {len(faltan)} jugadas)" if faltan else "")
 
 
@@ -161,7 +188,11 @@ def tabla_precio_competencia(estado: dict[str, Any], od: str, comp: str) -> pd.D
         # si el vuelo de un competidor se ha llenado, su casilla desaparece del T-1
         otros = [u[c][ck(h, d)]["precio"] for c in u
                  if c != comp and u[c][ck(h, d)]["precio"] > 0 and not RED.completo(od, c, h, d, estado["acum"])]
-        vals[ck(h, d)] = round(sum(otros) / len(otros)) if otros else None
+        if otros:
+            vals[ck(h, d)] = round(sum(otros) / len(otros))
+        else:
+            hay_pub = any(u[c][ck(h, d)]["precio"] > 0 for c in u if c != comp)
+            vals[ck(h, d)] = "completo" if hay_pub else None
     return _df(od, vals)
 
 
@@ -191,7 +222,7 @@ def panel_t1(estado: dict[str, Any], od: str, comp: str, titulo: str | None = No
     fm["Ingreso desplazado (€)"] = tabla_ultimo(estado, od, comp, "rev_desplazado")
     for nombre, df in fm.items():
         st.caption(nombre)
-        st.dataframe(df.map(lambda x: "—" if pd.isna(x) else f"{x:.0f}"), width="stretch")
+        st.dataframe(df.map(lambda x: "—" if pd.isna(x) else (x if isinstance(x, str) else f"{x:.0f}")), width="stretch")
 
 
 def grafica_precios(estado: dict[str, Any], od: str) -> None:
@@ -238,6 +269,10 @@ def vista_analista(estado: dict[str, Any], rol: str) -> None:
     if estado["fase"] == "final":
         vista_final(estado, rol)
         return
+    guia = instrucciones_analista_md(RED.nombre_alianza(aid), NOMBRE_OD[od], estado["total_turnos"])
+    with st.expander("📖 Guía del analista", expanded=estado["turno"] == 1 and not estado["historial"]):
+        st.markdown(guia)
+        st.download_button("Descargar guía (.md)", guia, f"guia_{rol.replace(':', '_')}.md", "text/markdown", key=f"dl_guia_{rol}")
     izq, der = st.columns([1.15, 1.35], gap="large")
     with izq:
         st.subheader("Datos del turno anterior")
@@ -260,16 +295,49 @@ def vista_analista(estado: dict[str, Any], rol: str) -> None:
         if od == OD_CONECT:
             st.caption("Itinerario conectante: cada plaza usa un asiento del tramo corto y otro del largo. "
                        "La tarde no conecta con la salida nocturna, así que no hay demanda y no se decide.")
-        dfp = _df(od, {k: v["precio"] for k, v in j["celdas"].items() if sk(k) in set(celdas)})
         libres = {ck(h, d): RED.libres(od, comp, h, d, estado["acum"]) for h, d in celdas}
         completos = [f"{h} {RED.ruta_de(od).dias[d]}" for h, d in celdas if libres[ck(h, d)] <= 0]
-        dfa = _df(od, {k: min(v["au"], libres[k]) for k, v in j["celdas"].items() if sk(k) in set(celdas)})
+        relleno = st.session_state.get(f"fill_{rol}_{estado['turno']}", {})
+        ver = relleno.get("v", 0)
+        base = {k: dict(v) for k, v in j["celdas"].items()}
+        for k in base:
+            if "p" in relleno:
+                base[k]["precio"] = relleno["p"]
+            if "a" in relleno:
+                base[k]["au"] = relleno["a"]
+        dfp = _df(od, {k: v["precio"] for k, v in base.items() if sk(k) in set(celdas)})
+        dfa = _df(od, {k: min(v["au"], libres[k]) for k, v in base.items() if sk(k) in set(celdas)})
+        with st.expander("Rellenar la matriz: precio y AU, solo precio o solo AU"):
+            cu1, cu2 = st.columns(2)
+            p_unico = cu1.number_input("Precio único (€)", min_value=0, step=1, value=int(round(float(dfp.stack().mean()))) if dfp.stack().size else 100,
+                                       key=f"pu_{rol}_{estado['turno']}")
+            au_unico = cu2.number_input(f"AU único (1–{RED.plazas(od)})", min_value=1, max_value=RED.plazas(od), step=1,
+                                        value=min(RED.plazas(od), 120), key=f"auu_{rol}_{estado['turno']}")
+
+            def _rellenar(con_p: bool, con_a: bool) -> None:
+                r = dict(relleno)
+                r["v"] = ver + 1
+                if con_p:
+                    r["p"] = int(p_unico)
+                if con_a:
+                    r["a"] = int(au_unico)
+                st.session_state[f"fill_{rol}_{estado['turno']}"] = r
+                st.rerun()
+
+            b1, b2, b3 = st.columns(3)
+            if b1.button("Rellenar precio y AU", key=f"fpa_{rol}_{estado['turno']}", width="stretch"):
+                _rellenar(True, True)
+            if b2.button("Rellenar solo precio", key=f"fp_{rol}_{estado['turno']}", width="stretch"):
+                _rellenar(True, False)
+            if b3.button("Rellenar solo AU", key=f"fa_{rol}_{estado['turno']}", width="stretch"):
+                _rellenar(False, True)
+            st.caption("Cada opción solo cambia lo que indica; después puedes ajustar casilla a casilla.")
         st.caption("Precio (€) por vuelo")
-        ep = st.data_editor(dfp, key=f"p_{rol}_{estado['turno']}", width="stretch", num_rows="fixed")
+        ep = st.data_editor(dfp, key=f"p_{rol}_{estado['turno']}_{ver}", width="stretch", num_rows="fixed")
         st.caption(f"AU (asientos autorizados, máx. {RED.plazas(od)} y nunca más que las plazas libres del vuelo)")
         if completos:
             st.warning("Vuelos completos (no admiten AU): " + ", ".join(completos))
-        ea = st.data_editor(dfa, key=f"a_{rol}_{estado['turno']}", width="stretch", num_rows="fixed")
+        ea = st.data_editor(dfa, key=f"a_{rol}_{estado['turno']}_{ver}", width="stretch", num_rows="fixed")
         asiento = st.number_input("Precio de asiento (ancillaries, €)", 0.0, 200.0, float(j["precio_asiento"]), 1.0,
                                   key=f"s_{rol}_{estado['turno']}")
         if st.button("Enviar jugada", type="primary", width="stretch", key=f"e_{rol}_{estado['turno']}"):
@@ -333,6 +401,24 @@ def vista_final(estado: dict[str, Any], rol: str | None = None) -> None:
         return
     st.header("Resultados finales")
     tablas_resultados(inf)
+    st.markdown("#### Informes")
+    if rol:
+        aid = rol.split(":")[0]
+        txt = informe_analista(RED, inf, rol)
+        with st.expander("Mi informe", expanded=True):
+            st.markdown(txt)
+        txt_al = informe_alianza(RED, inf, aid)
+        with st.expander("Informe de mi alianza"):
+            st.markdown(txt_al)
+        st.download_button("Descargar mis informes (.md)", txt + "\n\n---\n\n" + txt_al, f"informe_{rol.replace(':', '_')}.md",
+                           "text/markdown", key=f"dl_inf_{rol}")
+    else:
+        gm = informe_gm(RED, inf)
+        with st.expander("Informe del Game Master", expanded=True):
+            st.markdown(gm)
+        todos = gm + "".join("\n\n---\n\n" + informe_alianza(RED, inf, a) for a in inf["alianzas"]) + \
+            "".join("\n\n---\n\n" + informe_analista(RED, inf, r) for r in inf["roles"])
+        st.download_button("Descargar todos los informes (.md)", todos, "informes_revman_red.md", "text/markdown", key="dl_inf_gm")
     if rol:
         v = inf["roles"][rol]
         st.info(f"Tu OD: {_eur(v['ingresos'])} de ingresos, {v['pax']} pasajeros, yield {_eur(v['yield'])}. "
@@ -346,7 +432,14 @@ def vista_gm(estado: dict[str, Any]) -> None:
     c1.metric("Turno", f"{min(estado['turno'], estado['total_turnos'])} / {estado['total_turnos']}")
     c2.metric("Jugadas recibidas", f"{len(estado['jugadas'])} / {len(RED.roles())}")
     c3.metric("Fase", "Partida terminada" if estado["fase"] == "final" else "En juego")
+    guia = instrucciones_gm_md(estado["total_turnos"])
+    with st.expander("📖 Guía del Game Master"):
+        st.markdown(guia)
+        st.download_button("Descargar guía (.md)", guia, "guia_game_master_red.md", "text/markdown", key="dl_guia_gm")
     if estado["fase"] == "jugando":
+        if st.button("⏱ Reiniciar cronómetro del turno"):
+            reiniciar_turno(_ruta_reloj(), estado["turno"])
+            st.rerun()
         completar = st.checkbox("Completar con IA las jugadas pendientes", value=False)
         if st.button("Ejecutar turno", type="primary"):
             ok, msg = ejecutar_turno(estado, completar)
@@ -379,6 +472,7 @@ def vista_gm(estado: dict[str, Any]) -> None:
                 datos = json.loads(sub.getvalue().decode("utf-8"))
                 if isinstance(datos, dict) and datos.get("version") == 1 and "acum" in datos and "historial" in datos:
                     guardar(datos)
+                    reiniciar_reloj(_ruta_reloj(), int(datos.get("turno", 1)))
                     st.rerun()
                 else:
                     st.error("El archivo no es una copia válida.")
@@ -390,6 +484,7 @@ def vista_gm(estado: dict[str, Any]) -> None:
             nuevo = _estado_inicial(int(total), int(semilla))
             nuevo["opciones"] = estado["opciones"]
             guardar(nuevo)
+            reiniciar_reloj(_ruta_reloj(), 1)
             st.rerun()
 
 
@@ -410,6 +505,7 @@ def main() -> None:
     if not pin_ok(pin, estado["pins"].get(rol, "")):
         st.warning("Elige tu rol e introduce tu PIN en la barra lateral.")
         return
+    render_cronometro(estado)
     if rol == "GM":
         vista_gm(estado)
     else:

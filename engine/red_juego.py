@@ -362,7 +362,7 @@ def resumen_final(red: RedJuego, historial: list[dict], total_turnos: int, estim
             rel[(a, rid)] = aerolineas[a][rid]["rask"] / media if media else 0.0
     (a, rid), v = max(rel.items(), key=lambda kv: kv[1])
     premios["mejor_rask_relativo"] = {"aerolinea": a, "ruta": rid, "valor": v}
-    r, v = min(roles.items(), key=lambda kv: kv[1]["desplazamiento"])
+    r, v = min(roles.items(), key=lambda kv: (round(kv[1]["desplazamiento"], 6), -kv[1]["ingresos"]))
     premios["mejor_gestor_capacidad"] = {"rol": r, "valor": v["desplazamiento"]}
     con = {r: v for r, v in roles.items() if v["od"] == OD_CONECT}
     media_pax = sum(v["pax"] for v in con.values()) / max(1, len(con))
