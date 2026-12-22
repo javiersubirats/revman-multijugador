@@ -115,3 +115,10 @@ def test_los_costes_se_cargan_solo_el_dia_de_la_salida():
     assert all(v["costes"] > 0 for v in final["alianzas"].values())
     # los ingresos del turno 6 no cambian por cerrar la partida
     assert parcial["alianzas"]["A1"]["ingresos"] <= final["alianzas"]["A1"]["ingresos"]
+
+
+def test_el_game_master_puede_ver_la_clasificacion_provisional_con_costes_estimados():
+    h, _ = simular_partida_red(RED, 10, 2024)
+    est = resumen_final(RED, h[:4], 10, estimar_costes=True)
+    assert all(v["costes"] > 0 for v in est["alianzas"].values())
+    assert resumen_final(RED, h[:4], 10)["alianzas"]["A1"]["costes"] == 0

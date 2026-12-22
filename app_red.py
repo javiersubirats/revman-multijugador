@@ -366,8 +366,9 @@ def vista_gm(estado: dict[str, Any]) -> None:
         filas = [{"Analista": etiqueta_rol(r), "PIN": estado["pins"][r]} for r in RED.roles()]
         st.dataframe(pd.DataFrame(filas), width="stretch", hide_index=True)
     if estado["historial"] and estado["fase"] == "jugando":
-        st.info("La clasificación y los resultados se muestran solo al final de la partida. Los costes de los vuelos se cargan "
-                "el día de la salida, después del último turno.")
+        st.subheader("Clasificación provisional (solo Game Master)")
+        st.caption("Los analistas no la ven hasta el final. Los costes se cargan el día de la salida; aquí se restan ya como estimación.")
+        tablas_resultados(resumen_final(RED, estado["historial"], estado["total_turnos"], estimar_costes=True), final=False)
     if estado["fase"] == "final":
         vista_final(estado)
     with st.expander("Copia de seguridad y reinicio"):

@@ -293,7 +293,7 @@ def simular_partida_red(red: RedJuego, total_turnos: int = 10, semilla: int = 20
 
 
 # ====================================================================== métricas y premios
-def resumen_final(red: RedJuego, historial: list[dict], total_turnos: int) -> dict[str, Any]:
+def resumen_final(red: RedJuego, historial: list[dict], total_turnos: int, estimar_costes: bool = False) -> dict[str, Any]:
     """Resultados por aerolínea y ruta, por alianza y por analista, con los premios intermedios."""
     sumas = {od: {c: {"rev": 0.0, "pax": 0, "desp": 0.0, "rech": 0} for c in red.competidores(od)} for od in ODS}
     for reg in historial:
@@ -311,7 +311,8 @@ def resumen_final(red: RedJuego, historial: list[dict], total_turnos: int) -> di
     aerolineas: dict[str, dict[str, dict]] = {}
     # Los costes se cargan el día de la salida de los vuelos, que es después de cerrar la venta (último turno):
     # hasta entonces solo hay ingresos.
-    partida_cerrada = len(historial) >= total_turnos
+    # ``estimar_costes`` (vista del Game Master): resultado provisional restando ya los costes de la partida.
+    partida_cerrada = len(historial) >= total_turnos or estimar_costes
     for rid, od in ((OD_CORTO, OD_CORTO), (OD_LARGO, OD_LARGO)):
         ruta = red.red.ruta(rid)
         for a in red.red.aerolineas_de_ruta(rid):
