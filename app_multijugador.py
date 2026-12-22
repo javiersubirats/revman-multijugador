@@ -15,7 +15,7 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
-from domain.models import CeldaJugada, DiaSemana, Operador, SlotTarifario, Turno
+from domain.models import OPERADORES, CeldaJugada, DiaSemana, Operador, SlotTarifario, Turno
 from engine.costs_and_profit import CalculadorCostesYBeneficio, resumen_desde_historial
 from engine.reloj import CSS_CRONOMETRO, avanzar_reloj, cargar_reloj, html_cronometro, reiniciar_reloj, reiniciar_turno
 from engine.debrief import MODELO_LLM_DEFECTO, NOMBRES as NOMBRES_AEROLINEA, generar_informes, narrar_con_llm
@@ -54,7 +54,7 @@ FILE_LOCK = threading.RLock()
 
 PINS_POR_DEFECTO = {"GM": "admin123", "UX": "1111", "FR": "2222", "U2": "3333", "VY": "4444"}
 
-OPERADORES_ORDEN = [Operador.UX, Operador.FR, Operador.U2, Operador.VY]
+OPERADORES_ORDEN = list(OPERADORES)
 DIAS_LISTA = list(DiaSemana)
 HORARIOS_LISTA = list(Turno)
 

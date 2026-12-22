@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from domain.models import DiaSemana, Operador, SlotTarifario, Turno
+from domain.models import OPERADORES, DiaSemana, Operador, SlotTarifario, Turno
 
 from ui.credits import pie_html_estatico
 from ui.themes import TEMAS  # noqa: E402
@@ -448,7 +448,7 @@ class GeneradorInterfazTurnoLocal:
 
     def generar_html_cierre_final(self, operador_humano: Operador, total_turnos: int, historial: list[dict], cierre) -> str:
         filas_ranking = []
-        for op in Operador:
+        for op in OPERADORES:
             d = cierre.detalle_por_operador[op]
             op_c = op.value
             c_bg = COLORES_OPERADOR.get(op_c, "#334155")

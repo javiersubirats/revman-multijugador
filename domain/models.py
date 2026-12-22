@@ -7,11 +7,28 @@ from enum import Enum
 from typing import Dict
 
 
-class Operador(str, Enum):
-    UX = "UX"
-    FR = "FR"
-    U2 = "U2"
-    VY = "VY"
+def _crear_operador():
+    """Enum de aerolíneas construido desde ``config/red_actual.json`` (ya no está fijo en el código)."""
+    from engine.red import cargar_red
+
+    codigos = list(cargar_red().aerolineas)
+    enum = Enum("Operador", {c: c for c in codigos}, type=str, module=__name__)
+    return enum
+
+
+Operador = _crear_operador()
+
+
+def operadores_de_ruta(ruta_id: str | None = None) -> tuple:
+    """Aerolíneas que operan una ruta (por defecto, la principal), en el orden del archivo de configuración."""
+    from engine.red import cargar_red
+
+    red = cargar_red()
+    ruta = red.ruta_principal().id if ruta_id is None else ruta_id
+    return tuple(Operador(c) for c in red.aerolineas_de_ruta(ruta))
+
+
+OPERADORES = operadores_de_ruta()
 
 
 class Turno(str, Enum):

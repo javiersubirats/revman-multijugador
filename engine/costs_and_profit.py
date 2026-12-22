@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Optional
 
-from domain.models import Operador
+from domain.models import OPERADORES, Operador
 from engine.red import cargar_red
 
 
@@ -52,7 +52,7 @@ def calcular_costes_base_por_operador(
     tabla_cask = cask_por_operador or (
         CASK_EX_FUEL_EUR_POR_ASIENTO if usar_ex_fuel else CASK_TOTAL_EUR_POR_ASIENTO
     )
-    return {op: round(tabla_cask[op] * distance * capacidad_vuelo, 4) for op in Operador}
+    return {op: round(tabla_cask[op] * distance * capacidad_vuelo, 4) for op in OPERADORES}
 
 
 class CalculadorCostesYBeneficio:
@@ -75,7 +75,7 @@ class CalculadorCostesYBeneficio:
             cask_por_operador=cask_por_operador,
         )
         costes_fijos_partida = {
-            op: self.costes_vuelo_base[op] * self.slots_partida for op in Operador
+            op: self.costes_vuelo_base[op] * self.slots_partida for op in OPERADORES
         }
         if anclar_operador is not None and importe_ancla is not None and costes_fijos_partida[anclar_operador] > 0:
             factor = importe_ancla / costes_fijos_partida[anclar_operador]
@@ -94,7 +94,7 @@ class CalculadorCostesYBeneficio:
         partida (antes cada turno cargaba el coste completo y se multiplicaba por N).
         """
         n = max(1, int(total_turnos))
-        return {op: round(self.costes_fijos_partida[op] / n, 2) for op in Operador}
+        return {op: round(self.costes_fijos_partida[op] / n, 2) for op in OPERADORES}
 
     def _contar_slots_disponibles(self, snap, op: Operador) -> int:
         slots_activos = 0
@@ -113,9 +113,9 @@ class CalculadorCostesYBeneficio:
         return slots_activos
 
     def evaluar_partida_completa(self, historial_turnos: list, informes_finales: dict) -> CierrePartidaFinanciero:
-        rev_tot: Dict[Operador, float] = {op: 0.0 for op in Operador}
-        asientos_tot: Dict[Operador, int] = {op: 0 for op in Operador}
-        max_slots_op: Dict[Operador, int] = {op: 0 for op in Operador}
+        rev_tot: Dict[Operador, float] = {op: 0.0 for op in OPERADORES}
+        asientos_tot: Dict[Operador, int] = {op: 0 for op in OPERADORES}
+        max_slots_op: Dict[Operador, int] = {op: 0 for op in OPERADORES}
 
         for reg in historial_turnos:
             snap = getattr(reg, "estado_snapshot", None)
@@ -126,13 +126,13 @@ class CalculadorCostesYBeneficio:
                             for _, res in horarios.items():
                                 rev_tot[op] += res.rev_actual
                                 asientos_tot[op] += res.asientos_capturados
-            for op in Operador:
+            for op in OPERADORES:
                 n_slots = self._contar_slots_disponibles(snap, op)
                 if n_slots > max_slots_op[op]:
                     max_slots_op[op] = n_slots
 
         detalle: Dict[Operador, ResumenFinancieroOperador] = {}
-        for op in Operador:
+        for op in OPERADORES:
             rev_val = round(rev_tot[op], 2)
             coste_val = self.costes_fijos_partida[op]
             beneficio_val = round(rev_val - coste_val, 2)
@@ -148,8 +148,8 @@ class CalculadorCostesYBeneficio:
                 asientos_disponibles_totales=plazas_disp,
             )
 
-        ganador_rev = max(Operador, key=lambda o: detalle[o].rev_actual_total)
-        ganador_ben = max(Operador, key=lambda o: detalle[o].beneficio_neto)
+        ganador_rev = max(OPERADORES, key=lambda o: detalle[o].rev_actual_total)
+        ganador_ben = max(OPERADORES, key=lambda o: detalle[o].beneficio_neto)
         return CierrePartidaFinanciero(
             ganador_rev_actual=ganador_rev,
             max_rev_actual_total=detalle[ganador_rev].rev_actual_total,
@@ -173,7 +173,7 @@ def resumen_desde_historial(
     (también a mitad de partida).
     """
     detalle: Dict[Operador, ResumenFinancieroOperador] = {}
-    for op in Operador:
+    for op in OPERADORES:
         rev = coste = 0.0
         asientos = 0
         slots_ref = 0
@@ -192,8 +192,8 @@ def resumen_desde_historial(
             asientos_totales=asientos,
             asientos_disponibles_totales=slots_ref * capacidad_vuelo,
         )
-    ganador_rev = max(Operador, key=lambda o: detalle[o].rev_actual_total)
-    ganador_ben = max(Operador, key=lambda o: detalle[o].beneficio_neto)
+    ganador_rev = max(OPERADORES, key=lambda o: detalle[o].rev_actual_total)
+    ganador_ben = max(OPERADORES, key=lambda o: detalle[o].beneficio_neto)
     return CierrePartidaFinanciero(
         ganador_rev_actual=ganador_rev,
         max_rev_actual_total=detalle[ganador_rev].rev_actual_total,

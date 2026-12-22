@@ -13,7 +13,7 @@ RAIZ = Path(__file__).resolve().parent
 if str(RAIZ) not in sys.path:
     sys.path.insert(0, str(RAIZ))
 
-from domain.models import CeldaJugada, DiaSemana, EstadoTurno, Operador, ResultadoCelda, SlotTarifario, Turno
+from domain.models import OPERADORES, CeldaJugada, DiaSemana, EstadoTurno, Operador, ResultadoCelda, SlotTarifario, Turno
 from engine.costs_and_profit import CalculadorCostesYBeneficio
 from ui.local_html_turn_ui import GeneradorInterfazTurnoLocal
 
@@ -132,13 +132,13 @@ def obtener_estado_acumulado_previo(
     dict[str, dict[str, list[float]]],
 ]:
     ocup_prev: dict[str, dict[str, list[int]]] = {
-        op.value: {h.value: [0] * 7 for h in Turno} for op in Operador
+        op.value: {h.value: [0] * 7 for h in Turno} for op in OPERADORES
     }
     rev_tiquet_prev: dict[str, dict[str, list[float]]] = {
-        op.value: {h.value: [0.0] * 7 for h in Turno} for op in Operador
+        op.value: {h.value: [0.0] * 7 for h in Turno} for op in OPERADORES
     }
     rev_actual_prev: dict[str, dict[str, list[float]]] = {
-        op.value: {h.value: [0.0] * 7 for h in Turno} for op in Operador
+        op.value: {h.value: [0.0] * 7 for h in Turno} for op in OPERADORES
     }
 
     for item in historial:
@@ -221,7 +221,7 @@ def simular_turno(
                 continue
 
             precios, asientos, capacidades = {}, {}, {}
-            for op in Operador:
+            for op in OPERADORES:
                 celda = estado.jugada_actual[op][SlotTarifario.UNICO][d][h]
                 res = estado.resultados_actuales[op][SlotTarifario.UNICO][d][h]
                 precios[op] = max(0, int(celda.precio))
@@ -235,7 +235,7 @@ def simular_turno(
                 precios, asientos, capacidades, semilla=semilla,
             )
 
-            for op in Operador:
+            for op in OPERADORES:
                 celda = estado.jugada_actual[op][SlotTarifario.UNICO][d][h]
                 res = estado.resultados_actuales[op][SlotTarifario.UNICO][d][h]
                 n = capturados[op]
@@ -255,7 +255,7 @@ def simular_turno(
 def extraer_celdas_detalle(estado: EstadoTurno) -> dict[str, dict[str, list[dict]]]:
     dias_lista = list(DiaSemana)
     detalle: dict[str, dict[str, list[dict]]] = {}
-    for op in Operador:
+    for op in OPERADORES:
         detalle[op.value] = {}
         for h in Turno:
             h_val = h.value
@@ -346,7 +346,7 @@ def construir_tablas_operador(
 def construir_precios_competencia_t1(estado: EstadoTurno) -> dict[str, dict[str, list[str]]]:
     dias_lista = list(DiaSemana)
     salida: dict[str, dict[str, list[str]]] = {}
-    for op in Operador:
+    for op in OPERADORES:
         tabla_op: dict[str, list[str]] = {}
         for h in Turno:
             h_val = h.value
@@ -418,7 +418,7 @@ def simular_partida_headless(
         ocup_prev, _, _ = obtener_estado_acumulado_previo(historial)
         random.seed(42 + turno)
         jugadas = {}
-        for op in Operador:
+        for op in OPERADORES:
             if op in estrategias:
                 jugadas[op] = sanear_jugada_humana(estrategias[op](op, turno, total_turnos, ocup_prev[op.value]))
             else:
@@ -427,10 +427,10 @@ def simular_partida_headless(
         cierre = calc.evaluar_partida_completa([RegistroSimple(est)], {})
         slots = {
             op.value: sum(1 for d in DiaSemana for h in Turno if est.jugada_actual[op][SlotTarifario.UNICO][d][h].disponible)
-            for op in Operador
+            for op in OPERADORES
         }
         operadores = {}
-        for op in Operador:
+        for op in OPERADORES:
             det = cierre.detalle_por_operador[op]
             ing = round(float(det.rev_actual_total), 2)
             operadores[op.value] = {
@@ -443,7 +443,7 @@ def simular_partida_headless(
             "turno": turno,
             "slots_operados": slots,
             "operadores": operadores,
-            "jugadas_por_operador": {op.value: jugadas[op] for op in Operador},
+            "jugadas_por_operador": {op.value: jugadas[op] for op in OPERADORES},
             "celdas_detalle": extraer_celdas_detalle(est),
         })
     return historial
@@ -531,7 +531,7 @@ def main() -> int:
 
     random.seed(42 + turno_actual)
     jugadas = {op_humano: jugada_humana}
-    for op in Operador:
+    for op in OPERADORES:
         if op != op_humano:
             jugadas[op] = generar_jugada_ia(op, turno_actual, ocup_prev_op=ocup_prev.get(op.value), total_turnos=args.total_turnos)
 
@@ -567,7 +567,7 @@ def main() -> int:
             .get(h, CeldaJugada(disponible=False))
             .disponible
         )
-        for op in Operador
+        for op in OPERADORES
     }
 
     registro_turno = {
@@ -584,7 +584,7 @@ def main() -> int:
                     2,
                 ),
             }
-            for op in Operador
+            for op in OPERADORES
         },
         "celdas_detalle": celdas_detalle,
         "tablas_humano": tablas_op,
@@ -633,7 +633,7 @@ def main() -> int:
 
     cierre_final = calc.evaluar_partida_completa(reconstruir_snapshots(historial, factor_coste=args.factor_coste), {})
     print(f"\n=== CIERRE FINAL DE PARTIDA ({args.total_turnos} TURNOS) ===")
-    for op in Operador:
+    for op in OPERADORES:
         d = cierre_final.detalle_por_operador[op]
         coste_aj = round(d.coste_total * args.factor_coste, 2)
         ben_aj = round(d.rev_actual_total - coste_aj, 2)
