@@ -45,3 +45,10 @@ def test_sin_costes_hasta_el_cierre_y_gm_estimado():
     hist, _ = simular_partida_red(RED, 4, 3)
     assert resumen_final(RED, hist[:2], 4)["alianzas"]["A1"]["costes"] == 0
     assert resumen_final(RED, hist[:2], 4, estimar_costes=True)["alianzas"]["A1"]["costes"] > 0
+
+
+def test_gestor_de_capacidad_solo_entre_largos_y_conectantes():
+    hist, _ = simular_partida_red(RED, 10, 2026)
+    g = resumen_final(RED, hist, 10)["premios"]["mejor_gestor_capacidad"]
+    od = g["rol"].split(":")[1]
+    assert od in RED.largos or od in RED.conectores

@@ -33,7 +33,7 @@ def reglas_md(red=None) -> str:
 - **Vuelo completo de la competencia:** su casilla desaparece del precio medio de la competencia en T-1; si todos están llenos verás «completo».
 - **Costes:** se cargan el día de la salida, es decir, al cerrar la partida. Durante el juego solo se acumulan ingresos.
 - **Clasificación:** los analistas solo la ven al final. El Game Master ve una clasificación provisional con costes estimados.
-- **Premios intermedios (solo reconocimiento):** mejor aerolínea de cada ruta, mejor RASK relativo, mejor gestor de capacidad (menos ingreso desplazado; desempate por ingresos) y mejor OD conectante (mayor yield relativo con volumen mínimo).
+- **Premios intermedios (solo reconocimiento):** mejor aerolínea de cada ruta, mejor RASK relativo, mejor gestor de capacidad (menos ingreso desplazado en largos y conectantes; desempate por ingresos relativos a su mercado) y mejor OD conectante (mayor yield relativo con volumen mínimo).
 """
 
 

@@ -393,7 +393,13 @@ def resumen_final(red: RedJuego, historial: list[dict], total_turnos: int, estim
             rel[(a, rid)] = aerolineas[a][rid]["rask"] / media if media else 0.0
     (a, rid), v = max(rel.items(), key=lambda kv: kv[1])
     premios["mejor_rask_relativo"] = {"aerolinea": a, "ruta": rid, "valor": v}
-    r, v = min(roles.items(), key=lambda kv: (round(kv[1]["desplazamiento"], 6), -kv[1]["ingresos"]))
+    # gestor de capacidad: solo en largos y conectantes (los cortos casi nunca se llenan); desempate por ingresos
+    # relativos a la media de su mercado, porque los mercados tienen escalas muy distintas
+    cand = {r: v for r, v in roles.items() if v["od"] in red.largos or v["od"] in red.conectores} or roles
+    media_ing = {od: sum(v["ingresos"] for v in roles.values() if v["od"] == od) / max(1, sum(1 for v in roles.values() if v["od"] == od))
+                 for od in red.ods}
+    r, v = min(cand.items(), key=lambda kv: (round(kv[1]["desplazamiento"], 6),
+                                             -(kv[1]["ingresos"] / media_ing[kv[1]["od"]] if media_ing[kv[1]["od"]] else 0.0)))
     premios["mejor_gestor_capacidad"] = {"rol": r, "valor": v["desplazamiento"]}
     # mejor conectante: yield relativo a la media de su mercado, con un volumen mínimo
     relativos: dict[str, float] = {}

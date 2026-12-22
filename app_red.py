@@ -210,10 +210,13 @@ def panel_t1(estado: dict[str, Any], od: str, comp: str, titulo: str | None = No
     rev = sum(v["rev"] for v in u.values())
     pax = sum(v["pickup"] for v in u.values())
     desp = sum(v["rev_desplazado"] for v in u.values())
-    c1, c2, c3 = st.columns(3)
+    rev_ac = sum(v["rev"] for reg in estado["historial"] for v in reg["od"][od][comp].values())
+    pax_ac = sum(v["pickup"] for reg in estado["historial"] for v in reg["od"][od][comp].values())
+    c1, c2, c3, c4 = st.columns(4)
     c1.metric("Ingresos T-1", _corto(rev))
     c2.metric("Pasajeros T-1", f"{pax}")
     c3.metric("Desplazado T-1", _corto(desp), help="Ingresos que habrías cobrado si el tramo no se hubiera llenado.")
+    c4.metric("Ingresos acumulados", _corto(rev_ac), help=f"Ingresos acumulados de este mercado ({pax_ac} pasajeros). Los costes se cargan al cierre.")
     fm = {"Pick-up (pasajeros captados)": tabla_ultimo(estado, od, comp, "pickup"),
           "Ocupación acumulada del tramo (%)": tabla_ocupacion(estado, od, comp)}
     if RED.es_conectante(od):

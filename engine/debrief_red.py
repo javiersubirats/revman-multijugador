@@ -87,7 +87,7 @@ def informe_gm(red: Any, inf: dict[str, Any]) -> str:
     r = p["mejor_rask_relativo"]
     l.append(f"- Mejor RASK relativo: {r['aerolinea']} en {r['ruta']} ({r['valor']:.2f}× la media)")
     g = p["mejor_gestor_capacidad"]
-    l.append(f"- Mejor gestor de capacidad: {_etq(red, g['rol'])} ({_pct(g['valor'])} desplazado; desempate por ingresos)")
+    l.append(f"- Mejor gestor de capacidad: {_etq(red, g['rol'])} ({_pct(g['valor'])} desplazado; largos y conectantes; desempate por ingresos relativos)")
     c = p["mejor_od_conectante"]
     l.append(f"- Mejor OD conectante: {_etq(red, c['rol'])} (yield {_eur(c['valor'])})")
     for oid in red.conectores:
