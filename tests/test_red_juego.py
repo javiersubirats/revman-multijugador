@@ -1,0 +1,71 @@
+# Idea original: Francesc Paloma · Edición y desarrollo: Javier Subirats
+# Licencia: CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/)
+from engine.red_juego import (
+    OD_CONECT, OD_CORTO, OD_LARGO, ODS, RedJuego, ck, jugadas_ia_todas, resumen_final, simular_partida_red,
+    simular_turno_red,
+)
+
+RED = RedJuego()
+
+
+def test_estructura_de_la_red():
+    assert len(RED.alianzas) == 4 and len(RED.roles()) == 12
+    assert len(RED.celdas(OD_CORTO)) == 17 and len(RED.celdas(OD_LARGO)) == 7
+    assert len(RED.celdas(OD_CONECT)) == 11  # sin la tarde (no conecta con la salida nocturna)
+    assert ("medio dia", 1) not in RED.celdas(OD_CONECT)  # martes y miércoles sin mediodía
+    assert RED.competidores(OD_CORTO) == ["UX", "FR", "U2", "VY"]
+    assert RED.competidores(OD_LARGO) == ["UX", "IB", "SL", "AR"]
+
+
+def test_partida_completa_cumple_capacidad_y_es_determinista():
+    h1, a1 = simular_partida_red(RED, 10, 2024)
+    h2, a2 = simular_partida_red(RED, 10, 2024)
+    assert h1 == h2
+    for a in RED.competidores(OD_CORTO):
+        for hh, d in RED.celdas(OD_CORTO):
+            assert RED.vendidos_leg(("S", a, hh, d), a1) <= 180
+    for a in RED.competidores(OD_LARGO):
+        for d in range(7):
+            assert RED.vendidos_leg(("L", a, d), a1) <= 299
+    assert simular_partida_red(RED, 10, 7)[0] != h1
+
+
+def test_resumen_alianzas_costes_y_premios():
+    h, _ = simular_partida_red(RED, 10, 2024)
+    res = resumen_final(RED, h, 10)
+    ux = res["alianzas"]["A1"]
+    assert abs(ux["costes"] - (RED.red.coste_vuelo("UX", OD_CORTO) * 17 + RED.red.coste_vuelo("UX", OD_LARGO) * 7)) < 1
+    assert abs(ux["resultado"] - (ux["ingresos"] - ux["costes"])) < 0.01
+    assert res["ganador"] == max(res["alianzas"], key=lambda k: res["alianzas"][k]["resultado"])
+    assert set(res["premios"]) == {
+        "mejor_aerolinea_PAR-MAD", "mejor_aerolinea_MAD-EZE", "mejor_rask_relativo", "mejor_gestor_capacidad", "mejor_od_conectante",
+    }
+    assert len(res["roles"]) == 12
+
+
+def test_conectante_no_vende_la_tarde_y_se_limita_por_el_tramo_mas_escaso():
+    acum = RED.acum_vacio()
+    jug = {od: {c: RED.sanear(od, j) for c, j in js.items()} for od, js in jugadas_ia_todas(RED, 1, 10, acum).items()}
+    # el tramo largo de UX (299 plazas) casi lleno antes de empezar: el conectante de A1 no puede vender ese día
+    for d in range(7):
+        acum[OD_LARGO]["UX"][ck("noche", d)] = 299
+    res = simular_turno_red(RED, jug, 1, 10, acum, 2024)
+    assert all(v["pickup"] == 0 for v in res["od"][OD_CONECT]["A1"].values())
+    assert all(v["pickup"] == 0 for v in res["od"][OD_LARGO]["UX"].values())
+    assert any(v["pickup"] > 0 for v in res["od"][OD_CONECT]["A2"].values())
+    assert sum(v["rechazados"] for v in res["od"][OD_CONECT]["A1"].values()) == 0  # la AU ya quedó a 0 por capacidad
+
+
+def test_reparto_proporcional_cuando_dos_od_compiten_por_un_tramo():
+    acum = RED.acum_vacio()
+    jug = {od: {c: RED.sanear(od, j) for c, j in js.items()} for od, js in jugadas_ia_todas(RED, 1, 10, acum).items()}
+    # AU enorme y precios bajos: la demanda aceptada supera las plazas de algún tramo corto de A3 (FR)
+    for od in (OD_CORTO, OD_CONECT):
+        comp = "FR" if od == OD_CORTO else "A3"
+        for v in jug[od][comp]["celdas"].values():
+            v["au"] = 180
+    res = simular_turno_red(RED, jug, 1, 10, acum, 2024)
+    for hh, d in RED.celdas(OD_CORTO):
+        k = ck(hh, d)
+        vendido = res["od"][OD_CORTO]["FR"][k]["pickup"] + res["od"][OD_CONECT]["A3"].get(k, {"pickup": 0})["pickup"]
+        assert vendido <= 180
