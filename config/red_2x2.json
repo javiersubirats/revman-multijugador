@@ -1,6 +1,6 @@
 {
  "version": 1,
- "nombre": "RevMan Red 2x2: PAR-MAD, ROM-MAD, MAD-EZE, MAD-BOG, PAR-BOG y ROM-EZE vía MAD",
+ "nombre": "RevMan Red 2x2: PAR-MAD, ROM-MAD, MAD-EZE, MAD-BOG, los cuatro conectantes vía MAD",
  "rutas": [
   {
    "id": "PAR-MAD",
@@ -917,6 +917,123 @@
    }
   },
   {
+   "id": "PAR-EZE",
+   "tipo": "conectante",
+   "ruta": "PAR-MAD",
+   "demanda": {
+    "demanda_base": 560.0,
+    "demanda_base_legacy_min": 100000.0,
+    "precio_ref_base": 950.0,
+    "mult_ref_franja": {
+     "Mañana": 0.8,
+     "medio dia": 1.1,
+     "tarde": 1.1
+    },
+    "mult_ref_dia": [
+     1.0,
+     0.95,
+     0.95,
+     1.0,
+     1.1,
+     1.08,
+     1.08
+    ],
+    "tasa_adopcion_asiento": 0.65,
+    "recaptura_desborde": 0.45,
+    "sigma_ruido": 0.07,
+    "distribuciones": {
+     "Mañana": [
+      1.05,
+      0.85,
+      0.88,
+      1.0,
+      1.25,
+      0.95,
+      0.0
+     ],
+     "medio dia": [
+      0.85,
+      0.0,
+      0.0,
+      0.9,
+      1.05,
+      0.95,
+      1.15
+     ],
+     "tarde": [
+      1.0,
+      0.9,
+      0.92,
+      1.1,
+      1.45,
+      0.0,
+      1.35
+     ]
+    },
+    "segmentos": {
+     "ocio": {
+      "cuota": 0.68,
+      "beta": 5.0,
+      "centro": 0.3,
+      "k": 7.0,
+      "ref_mult": 0.9,
+      "exterior": 1.6
+     },
+     "negocio": {
+      "cuota": 0.32,
+      "beta": 2.5,
+      "centro": 0.55,
+      "k": 8.0,
+      "ref_mult": 1.5,
+      "exterior": 0.9
+     }
+    },
+    "factor_celda": {
+     "negocio": {
+      "franja": {
+       "Mañana": 1.35,
+       "medio dia": 0.75,
+       "tarde": 1.15
+      },
+      "dia": [
+       1.25,
+       1.2,
+       1.2,
+       1.25,
+       1.05,
+       0.35,
+       0.55
+      ]
+     },
+     "ocio": {
+      "franja": {
+       "Mañana": 0.95,
+       "medio dia": 1.1,
+       "tarde": 1.0
+      },
+      "dia": [
+       0.85,
+       0.75,
+       0.75,
+       0.95,
+       1.3,
+       1.15,
+       1.3
+      ]
+     }
+    },
+    "modulacion": {
+     "gamma_beta": 0.35,
+     "limite_beta": [
+      0.7,
+      1.3
+     ],
+     "desplaza_centro": 0.06,
+     "limite_centro": 0.08
+    }
+   }
+  },
+  {
    "id": "PAR-BOG",
    "tipo": "conectante",
    "ruta": "PAR-MAD",
@@ -1149,6 +1266,123 @@
      "limite_centro": 0.08
     }
    }
+  },
+  {
+   "id": "ROM-BOG",
+   "tipo": "conectante",
+   "ruta": "ROM-MAD",
+   "demanda": {
+    "demanda_base": 560.0,
+    "demanda_base_legacy_min": 100000.0,
+    "precio_ref_base": 820.0,
+    "mult_ref_franja": {
+     "Mañana": 0.8,
+     "medio dia": 1.1,
+     "tarde": 1.1
+    },
+    "mult_ref_dia": [
+     1.0,
+     0.95,
+     0.95,
+     1.0,
+     1.1,
+     1.08,
+     1.08
+    ],
+    "tasa_adopcion_asiento": 0.65,
+    "recaptura_desborde": 0.45,
+    "sigma_ruido": 0.07,
+    "distribuciones": {
+     "Mañana": [
+      1.05,
+      0.85,
+      0.88,
+      1.0,
+      1.25,
+      0.95,
+      0.0
+     ],
+     "medio dia": [
+      0.85,
+      0.0,
+      0.0,
+      0.9,
+      1.05,
+      0.95,
+      1.15
+     ],
+     "tarde": [
+      1.0,
+      0.9,
+      0.92,
+      1.1,
+      1.45,
+      0.0,
+      1.35
+     ]
+    },
+    "segmentos": {
+     "ocio": {
+      "cuota": 0.68,
+      "beta": 5.0,
+      "centro": 0.3,
+      "k": 7.0,
+      "ref_mult": 0.9,
+      "exterior": 1.6
+     },
+     "negocio": {
+      "cuota": 0.32,
+      "beta": 2.5,
+      "centro": 0.55,
+      "k": 8.0,
+      "ref_mult": 1.5,
+      "exterior": 0.9
+     }
+    },
+    "factor_celda": {
+     "negocio": {
+      "franja": {
+       "Mañana": 1.35,
+       "medio dia": 0.75,
+       "tarde": 1.15
+      },
+      "dia": [
+       1.25,
+       1.2,
+       1.2,
+       1.25,
+       1.05,
+       0.35,
+       0.55
+      ]
+     },
+     "ocio": {
+      "franja": {
+       "Mañana": 0.95,
+       "medio dia": 1.1,
+       "tarde": 1.0
+      },
+      "dia": [
+       0.85,
+       0.75,
+       0.75,
+       0.95,
+       1.3,
+       1.15,
+       1.3
+      ]
+     }
+    },
+    "modulacion": {
+     "gamma_beta": 0.35,
+     "limite_beta": [
+      0.7,
+      1.3
+     ],
+     "desplaza_centro": 0.06,
+     "limite_centro": 0.08
+    }
+   }
   }
  ],
  "conexion": {
@@ -1169,16 +1403,28 @@
   ],
   "conectores": [
    {
+    "id": "PAR-EZE",
+    "corto": "PAR-MAD",
+    "largo": "MAD-EZE",
+    "volumen_relativo": 0.6
+   },
+   {
     "id": "PAR-BOG",
     "corto": "PAR-MAD",
     "largo": "MAD-BOG",
-    "volumen_relativo": 1.0
+    "volumen_relativo": 0.6
    },
    {
     "id": "ROM-EZE",
     "corto": "ROM-MAD",
     "largo": "MAD-EZE",
-    "volumen_relativo": 1.0
+    "volumen_relativo": 0.6
+   },
+   {
+    "id": "ROM-BOG",
+    "corto": "ROM-MAD",
+    "largo": "MAD-BOG",
+    "volumen_relativo": 0.6
    }
   ]
  }

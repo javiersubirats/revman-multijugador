@@ -9,12 +9,12 @@ RED = RedJuego(Path(__file__).resolve().parents[1] / "config" / "red_2x2.json")
 
 
 def test_estructura_2x2():
-    assert RED.ods == ("PAR-MAD", "ROM-MAD", "MAD-EZE", "MAD-BOG", "PAR-BOG", "ROM-EZE")
-    assert len(RED.alianzas) == 4 and len(RED.roles()) == 24
+    assert RED.ods == ("PAR-MAD", "ROM-MAD", "MAD-EZE", "MAD-BOG", "PAR-EZE", "PAR-BOG", "ROM-EZE", "ROM-BOG")
+    assert len(RED.alianzas) == 4 and len(RED.roles()) == 32
     assert RED.competidores("ROM-MAD") == ["UX", "FR", "U2", "VY"]
     assert RED.competidores("MAD-BOG") == ["UX", "IB", "SL", "AR"]
     assert RED.competidores("ROM-EZE") == list(RED.alianzas)
-    assert len(RED.celdas("PAR-BOG")) == len(RED.celdas("ROM-EZE")) == 11
+    assert all(len(RED.celdas(o)) == 11 for o in RED.conectores)
 
 
 def test_los_conectantes_cruzados_usan_los_tramos_correctos():
@@ -22,6 +22,18 @@ def test_los_conectantes_cruzados_usan_los_tramos_correctos():
     assert [(g[0], g[1]) for g in legs] == [("PAR-MAD", "VY"), ("MAD-BOG", "IB")]
     legs = RED.legs("ROM-EZE", "A2", "Mañana", 0)
     assert [(g[0], g[1]) for g in legs] == [("ROM-MAD", "VY"), ("MAD-EZE", "IB")]
+    assert set(RED.conectores) == {"PAR-EZE", "PAR-BOG", "ROM-EZE", "ROM-BOG"}
+    assert {RED.conectores[o] for o in RED.conectores} == {(c, l) for c in RED.cortos for l in RED.largos}
+
+
+def test_dos_conectantes_comparten_el_mismo_tramo_largo():
+    hist, acum = simular_partida_red(RED, 6, 11)
+    aid, comp_largo = "A3", "SL"
+    d = RED.celdas("PAR-EZE")[0][1]
+    vend = RED.vendidos_leg(("MAD-EZE", comp_largo, "noche", d), acum)
+    propio = acum["MAD-EZE"][comp_largo].get(f"noche|{d}", 0)
+    con = sum(acum[o][aid].get(f"{h}|{d}", 0) for o in ("PAR-EZE", "ROM-EZE") for h, dd in RED.celdas(o) if dd == d)
+    assert vend == propio + con <= 299
 
 
 def test_partida_2x2_respeta_capacidad_y_reparte_el_ingreso():

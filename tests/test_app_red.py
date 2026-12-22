@@ -42,7 +42,7 @@ def test_no_se_ejecuta_con_jugadas_pendientes_si_no_se_pide_ia(tmp_path, monkeyp
     import app_red
     importlib.reload(app_red)
     ok, msg = app_red.ejecutar_turno(app_red.cargar(), False)
-    assert not ok and "Faltan 24" in msg
+    assert not ok and "Faltan 32" in msg
 
 
 def test_cronometro_relleno_y_reloj(tmp_path, monkeypatch):

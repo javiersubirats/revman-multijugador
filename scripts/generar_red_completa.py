@@ -85,9 +85,9 @@ def generar() -> dict:
 
 
 def generar_2x2() -> dict:
-    """Red 2x2: PAR-MAD y ROM-MAD (cortos), MAD-EZE y MAD-BOG (largos), conectantes cruzados PAR-BOG y ROM-EZE."""
+    """Red 2x2: PAR-MAD y ROM-MAD (cortos), MAD-EZE y MAD-BOG (largos), los cuatro conectantes PAR-EZE, PAR-BOG, ROM-EZE y ROM-BOG."""
     d = generar()
-    d["nombre"] = "RevMan Red 2x2: PAR-MAD, ROM-MAD, MAD-EZE, MAD-BOG, PAR-BOG y ROM-EZE vía MAD"
+    d["nombre"] = "RevMan Red 2x2: PAR-MAD, ROM-MAD, MAD-EZE, MAD-BOG, los cuatro conectantes vía MAD"
     por_id = {r["id"]: r for r in d["rutas"]}
     por_mercado = {m["id"]: m for m in d["mercados"]}
     # --- segundo corto: ROM-MAD (1.360 km), mismas aerolíneas, calidades y perfil que en PAR-MAD
@@ -106,14 +106,16 @@ def generar_2x2() -> dict:
     mbog["id"] = mbog["ruta"] = "MAD-BOG"
     mbog["demanda"]["demanda_base"] = 820.0
     mbog["demanda"]["precio_ref_base"] = 660.0
-    # --- conectantes cruzados: PAR-BOG (PAR-MAD + MAD-BOG) y ROM-EZE (ROM-MAD + MAD-EZE)
-    par_bog = copy.deepcopy(por_mercado["PAR-EZE"])
-    par_bog["id"] = "PAR-BOG"
-    par_bog["demanda"]["precio_ref_base"] = 800.0
-    rom_eze = copy.deepcopy(por_mercado["PAR-EZE"])
-    rom_eze.update({"id": "ROM-EZE", "ruta": "ROM-MAD"})
-    rom_eze["demanda"]["precio_ref_base"] = 970.0
-    d["mercados"] = [por_mercado["PAR-MAD"], mrom, por_mercado["MAD-EZE"], mbog, par_bog, rom_eze]
+    # --- los cuatro conectantes (corto × largo). Cada largo y cada corto lo comparten dos conectantes.
+    def conectante(oid: str, corto: str, ref: float) -> dict:
+        m = copy.deepcopy(por_mercado["PAR-EZE"])
+        m.update({"id": oid, "ruta": corto})
+        m["demanda"]["precio_ref_base"] = ref
+        return m
+
+    mercados_con = [conectante("PAR-EZE", "PAR-MAD", 950.0), conectante("PAR-BOG", "PAR-MAD", 800.0),
+                    conectante("ROM-EZE", "ROM-MAD", 970.0), conectante("ROM-BOG", "ROM-MAD", 820.0)]
+    d["mercados"] = [por_mercado["PAR-MAD"], mrom, por_mercado["MAD-EZE"], mbog] + mercados_con
     for a in d["aerolineas"]:
         if "PAR-MAD" in a["rutas"]:
             a["rutas"]["ROM-MAD"] = copy.deepcopy(a["rutas"]["PAR-MAD"])
@@ -124,8 +126,11 @@ def generar_2x2() -> dict:
         al["miembros"] = [[cc, "PAR-MAD"], [cc, "ROM-MAD"], [cl, "MAD-EZE"], [cl, "MAD-BOG"]]
     d["conexion"].update({
         "cortos": ["PAR-MAD", "ROM-MAD"], "largos": ["MAD-EZE", "MAD-BOG"],
-        "conectores": [{"id": "PAR-BOG", "corto": "PAR-MAD", "largo": "MAD-BOG", "volumen_relativo": 1.0},
-                       {"id": "ROM-EZE", "corto": "ROM-MAD", "largo": "MAD-EZE", "volumen_relativo": 1.0}],
+        # volumen de cada conectante respecto al de su largo; dos conectantes comparten cada largo
+        "conectores": [{"id": "PAR-EZE", "corto": "PAR-MAD", "largo": "MAD-EZE", "volumen_relativo": 0.6},
+                       {"id": "PAR-BOG", "corto": "PAR-MAD", "largo": "MAD-BOG", "volumen_relativo": 0.6},
+                       {"id": "ROM-EZE", "corto": "ROM-MAD", "largo": "MAD-EZE", "volumen_relativo": 0.6},
+                       {"id": "ROM-BOG", "corto": "ROM-MAD", "largo": "MAD-BOG", "volumen_relativo": 0.6}],
     })
     return d
 
