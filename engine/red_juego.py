@@ -4,8 +4,8 @@
 
 * Tres mercados OD con demanda independiente y su propio precio y AU. Cada OD tiene un analista por alianza.
 * La capacidad es del tramo (``leg``). El conectante PAR-EZE usa una plaza del tramo corto y otra del largo.
-* Si lo aceptado por los OD supera las plazas libres de un tramo, se reparte de forma proporcional; el conectante
-  se limita por el tramo más escaso. Lo que sobra de un tramo se ofrece a los OD locales.
+* Si lo aceptado por los OD supera las plazas libres de un tramo, se sirve por tarifa de menor a mayor (primero lo más
+  barato); el conectante necesita plaza en los dos tramos y se limita por el más escaso.
 * El ingreso desplazado (demanda aceptada pero rechazada por falta de plaza en el tramo) se mide por analista.
 """
 from __future__ import annotations
@@ -211,36 +211,21 @@ def simular_turno_red(
                     "seat": asientos[c], "c0": int(capt[c]), "perd_cap": int(perd[c]),
                 }
 
-    # --- reparto proporcional de las plazas de cada tramo
-    usuarios: dict[tuple, list] = defaultdict(list)
-    for (od, c, k), v in pedido.items():
-        if v["c0"] > 0:
-            h, d = sk(k)
-            for g in red.legs(od, c, h, d):
-                usuarios[g].append((od, c, k))
-    libre_leg = {g: red.capacidad_leg(g) - red.vendidos_leg(g, acum) for g in usuarios}
-    f_leg = {}
-    for g, lista in usuarios.items():
-        carga = sum(pedido[x]["c0"] for x in lista)
-        f_leg[g] = min(1.0, libre_leg[g] / carga) if carga > 0 else 1.0
+    # --- reparto de las plazas de cada tramo: se sirve primero lo más barato y se termina por lo más caro
+    orden_od = {od: i for i, od in enumerate(ODS)}
+    restante: dict[tuple, int] = {}
     final: dict[tuple, int] = {}
-    for x, v in pedido.items():
-        if v["c0"] <= 0:
-            final[x] = 0
-            continue
+    ordenados = sorted((x for x, v in pedido.items() if v["c0"] > 0), key=lambda x: (pedido[x]["precio"], orden_od[x[0]]))
+    for x in ordenados:
         od, c, k = x
         h, d = sk(k)
-        if od == OD_CONECT:
-            f = min(f_leg[g] for g in red.legs(od, c, h, d))
-            final[x] = int(math.floor(v["c0"] * f + 1e-9))
-    for g, lista in usuarios.items():
-        c3 = sum(final[x] for x in lista if x[0] == OD_CONECT)
-        locales = [x for x in lista if x[0] != OD_CONECT]
-        carga = sum(pedido[x]["c0"] for x in locales)
-        if carga > 0:
-            f = min(1.0, max(0, libre_leg[g] - c3) / carga)
-            for x in locales:
-                final[x] = int(math.floor(pedido[x]["c0"] * f + 1e-9))
+        legs = red.legs(od, c, h, d)
+        for g in legs:
+            restante.setdefault(g, max(0, red.capacidad_leg(g) - red.vendidos_leg(g, acum)))
+        n = min([pedido[x]["c0"]] + [restante[g] for g in legs])
+        final[x] = n
+        for g in legs:
+            restante[g] -= n
 
     # --- resultados
     res: dict[str, dict[str, dict[str, dict]]] = {od: {c: {} for c in red.competidores(od)} for od in ODS}

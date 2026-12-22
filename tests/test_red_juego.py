@@ -56,7 +56,7 @@ def test_conectante_no_vende_la_tarde_y_se_limita_por_el_tramo_mas_escaso():
     assert sum(v["rechazados"] for v in res["od"][OD_CONECT]["A1"].values()) == 0  # la AU ya quedó a 0 por capacidad
 
 
-def test_reparto_proporcional_cuando_dos_od_compiten_por_un_tramo():
+def test_las_plazas_de_un_tramo_se_sirven_de_lo_barato_a_lo_caro():
     acum = RED.acum_vacio()
     jug = {od: {c: RED.sanear(od, j) for c, j in js.items()} for od, js in jugadas_ia_todas(RED, 1, 10, acum).items()}
     # AU enorme y precios bajos: la demanda aceptada supera las plazas de algún tramo corto de A3 (FR)
@@ -89,3 +89,18 @@ def test_cask_del_largo_radio_y_disponibilidad_de_pago_del_conectante():
         assert RED.red.cask(a, OD_LARGO) == c
     m = RED.modelos[OD_CONECT]
     assert m.precio_referencia("Mañana", 0) < m.precio_referencia("medio dia", 0)
+
+
+def test_con_pocas_plazas_libres_se_sirve_antes_el_mercado_mas_barato():
+    acum = RED.acum_vacio()
+    jug = {od: {c: RED.sanear(od, j) for c, j in js.items()} for od, js in jugadas_ia_todas(RED, 1, 10, acum).items()}
+    k = ck("medio dia", 4)
+    acum[OD_CORTO]["FR"][k] = 170  # quedan 10 plazas en el vuelo de FR
+    jug[OD_CORTO]["FR"]["celdas"][k] = {"precio": 90, "au": 180}
+    jug[OD_CONECT]["A3"]["celdas"][k] = {"precio": 900, "au": 180}
+    res = simular_turno_red(RED, jug, 1, 10, acum, 2024)
+    local, conect = res["od"][OD_CORTO]["FR"][k], res["od"][OD_CONECT]["A3"][k]
+    assert local["pickup"] <= 10 and local["pickup"] + conect["pickup"] <= 10
+    assert local["pickup"] >= 1 and conect["pickup"] == 10 - local["pickup"] if local["pickup"] < 10 else conect["pickup"] == 0
+    # lo que el conectante pedía y no pudo vender se contabiliza como ingreso desplazado
+    assert conect["rechazados"] > 0 and conect["rev_desplazado"] == conect["rechazados"] * 900
