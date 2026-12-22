@@ -263,7 +263,7 @@ def jugada_ia(red: RedJuego, od: str, comp: str, turno: int, total_turnos: int, 
         mult, amp, asiento = p["mult"], p["amp"], p["asiento"]
         au_ini, au_fin = p["au_ini"], p["au_fin"]
     progreso = min(1.0, max(0.0, turno / max(1, total_turnos)))
-    rampa = 0.92 + 0.40 * progreso ** 1.5
+    rampa = 0.92 + 0.80 * progreso ** 1.5
     au = int(round(au_ini + (au_fin - au_ini) * progreso))
     plazas = red.plazas(od)
     celdas = {}

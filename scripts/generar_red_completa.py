@@ -23,10 +23,10 @@ def generar() -> dict:
 
     base_largo = {"ocio": 1.0, "negocio": 1.0}
     largo = {  # cask, calidad, perfil de la IA
-        "UX": (0.0572, {"ocio": 1.10, "negocio": 1.50}, {"mult": 1.00, "amp": 0.45, "au_ini": 150, "au_fin": 299, "asiento": 25.0}),
-        "IB": (0.0674, {"ocio": 1.12, "negocio": 1.45}, {"mult": 1.04, "amp": 0.45, "au_ini": 150, "au_fin": 299, "asiento": 25.0}),
-        "SL": (0.0403, {"ocio": 1.00, "negocio": 0.85}, {"mult": 0.85, "amp": 0.25, "au_ini": 230, "au_fin": 299, "asiento": 40.0}),
-        "AR": (0.0747, {"ocio": 1.05, "negocio": 1.30}, {"mult": 1.05, "amp": 0.40, "au_ini": 150, "au_fin": 299, "asiento": 30.0}),
+        "UX": (0.0572, {"ocio": 1.05, "negocio": 1.40}, {"mult": 1.00, "amp": 0.45, "au_ini": 150, "au_fin": 299, "asiento": 25.0}),
+        "IB": (0.0674, {"ocio": 1.15, "negocio": 1.50}, {"mult": 1.04, "amp": 0.45, "au_ini": 150, "au_fin": 299, "asiento": 25.0}),
+        "SL": (0.0403, {"ocio": 1.00, "negocio": 0.90}, {"mult": 0.95, "amp": 0.25, "au_ini": 230, "au_fin": 299, "asiento": 40.0}),
+        "AR": (0.0747, {"ocio": 1.25, "negocio": 1.65}, {"mult": 1.05, "amp": 0.40, "au_ini": 150, "au_fin": 299, "asiento": 30.0}),
     }
     nombres = {"IB": "Iberia", "SL": "Level", "AR": "Aerolíneas Argentinas"}
     for a in d["aerolineas"]:
@@ -53,8 +53,8 @@ def generar() -> dict:
             "tasa_adopcion_asiento": 0.65, "recaptura_desborde": 0.45, "sigma_ruido": 0.07,
             "distribuciones": {"noche": dias_peso_largo},
             "segmentos": {
-                "ocio": {"cuota": 0.65, "beta": 3.0, "centro": 0.30, "k": 7.0, "ref_mult": 0.90, "exterior": 1.6},
-                "negocio": {"cuota": 0.35, "beta": 1.3, "centro": 0.55, "k": 8.0, "ref_mult": 1.55, "exterior": 0.9},
+                "ocio": {"cuota": 0.65, "beta": 4.0, "centro": 0.30, "k": 7.0, "ref_mult": 0.90, "exterior": 1.6},
+                "negocio": {"cuota": 0.35, "beta": 2.0, "centro": 0.55, "k": 8.0, "ref_mult": 1.55, "exterior": 0.9},
             },
             "factor_celda": {
                 "negocio": {"franja": {"noche": 1.0}, "dia": [1.25, 1.15, 1.15, 1.2, 1.0, 0.6, 0.8]},
@@ -71,8 +71,8 @@ def generar() -> dict:
     p3["mult_ref_dia"] = [1.0, 0.95, 0.95, 1.0, 1.1, 1.08, 1.08]
     p3["demanda_base_legacy_min"] = 100000.0
     p3["segmentos"] = {
-        "ocio": {"cuota": 0.68, "beta": 3.9, "centro": 0.30, "k": 7.0, "ref_mult": 0.90, "exterior": 1.6},
-        "negocio": {"cuota": 0.32, "beta": 1.7, "centro": 0.55, "k": 8.0, "ref_mult": 1.50, "exterior": 0.9},
+        "ocio": {"cuota": 0.68, "beta": 5.0, "centro": 0.30, "k": 7.0, "ref_mult": 0.90, "exterior": 1.6},
+        "negocio": {"cuota": 0.32, "beta": 2.5, "centro": 0.55, "k": 8.0, "ref_mult": 1.50, "exterior": 0.9},
     }
     d["mercados"] = [corto, od2, od3]
     d["conexion"] = {
