@@ -120,3 +120,14 @@ python -m pytest
   sin uso comercial y sin obra derivada). Consulta el archivo `LICENSE`.
 
 Los créditos aparecen en el pie de todas las pantallas (`ui/credits.py`) y en la cabecera de cada archivo de código.
+
+
+## RevMan Red (rama `red-multiruta`): red PAR-MAD + MAD-EZE + PAR-EZE
+
+Segunda aplicación, independiente del juego de una sola ruta: `streamlit run app_red.py`.
+
+- 4 alianzas (UX-UX, VY-IB, FR-SL, U2-AR) con 3 analistas cada una: uno por mercado (PAR-MAD, MAD-EZE y PAR-EZE vía MAD) → 12 jugadores + Game Master.
+- Cada mercado tiene su demanda, su precio y sus AU. La capacidad es del tramo; si lo aceptado supera las plazas, se reparte de forma proporcional y el conectante se limita por el tramo más escaso.
+- Resultados por alianza (ingresos − costes), RASK y CASK, ingreso desplazado por analista y premios intermedios.
+- Configuración: `config/red_completa.json` (se regenera con `python scripts/generar_red_completa.py`). Motor: `engine/red_juego.py`.
+- PINs: se generan al crear la partida (los ve el Game Master) o se fijan con `REVMAN_GM_PIN` y `REVMAN_PIN_<alianza>_<mercado>` (por ejemplo `REVMAN_PIN_A2_PAREZE`). El estado se guarda en `salida_red/` (no se sube a git).

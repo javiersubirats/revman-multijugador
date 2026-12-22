@@ -34,6 +34,10 @@ TEMAS: dict[str, TemaAerolinea] = {
     "U2": TemaAerolinea("U2", "easyJet", "#F06B11", "#333333", "#FFFFFF", "#FFF3EA", "#FFC299", "#7A3000"),
     # Vueling: amarillo + gris
     "VY": TemaAerolinea("VY", "Vueling", "#FFCC00", "#535253", "#2B2B2B", "#FFFBE6", "#FFE680", "#535253"),
+    # Largo radio de la red (colores orientativos, ajustables)
+    "IB": TemaAerolinea("IB", "Iberia", "#D7192D", "#F1B434", "#FFFFFF", "#FDEEF0", "#F0A3AB", "#8E0F1D"),
+    "SL": TemaAerolinea("SL", "Level", "#E4003A", "#2B2B2B", "#FFFFFF", "#FDEBF0", "#F4A0B8", "#8C0024"),
+    "AR": TemaAerolinea("AR", "Aerolíneas Argentinas", "#0A6BB0", "#7FC4EE", "#FFFFFF", "#E8F3FB", "#9CCBEA", "#064C7E"),
 }
 
 PERFIL_TEXTO = {
@@ -46,7 +50,7 @@ PERFIL_TEXTO = {
 
 # Color con buen contraste para gráficos de líneas/barras: Air Europa (azul medio), Ryanair (azul marino),
 # easyJet (naranja) y Vueling (gris de su librea), para poder distinguir las cuatro líneas.
-COLOR_GRAFICO = {"UX": "#6D8FD9", "FR": "#0F2757", "U2": "#F06B11", "VY": "#8A8A8A"}
+COLOR_GRAFICO = {"UX": "#6D8FD9", "FR": "#0F2757", "U2": "#F06B11", "VY": "#8A8A8A", "IB": "#D7192D", "SL": "#E4003A", "AR": "#0A6BB0"}
 
 # Carpeta para las colas oficiales (ver assets/colas/README.md)
 DIR_COLAS = Path(__file__).resolve().parents[1] / "assets" / "colas"
@@ -78,7 +82,7 @@ def svg_cola(op_code: str, ancho: int = 64) -> str:
         f'role="img" aria-label="Cola {t.nombre}">'
         f'<defs><clipPath id="cola_{t.codigo}"><path d="{fin}"/></clipPath></defs>'
         f'<path d="{fin}" fill="{t.primario}"/>'
-        f'<g clip-path="url(#cola_{t.codigo})">{motivos[op_code]}</g>'
+        f'<g clip-path="url(#cola_{t.codigo})">{motivos.get(op_code, '')}</g>'
         f'<rect x="2" y="98" width="52" height="3" rx="1.5" fill="{t.secundario}" opacity="0.55"/>'
         f"</svg>"
     )

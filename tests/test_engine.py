@@ -265,8 +265,8 @@ def test_narrar_con_llm_sin_clave_o_con_error_no_rompe(monkeypatch):
 def test_temas_corporativos_completos():
     from ui.themes import TEMAS, css_tema, svg_cola
 
-    assert set(TEMAS) == {"UX", "FR", "U2", "VY"}
-    assert len({t.primario for t in TEMAS.values()}) == 4
+    assert set(TEMAS) == {"UX", "FR", "U2", "VY", "IB", "SL", "AR"}
+    assert len({t.primario for t in TEMAS.values()}) == 7
     for c in TEMAS:
         assert "<svg" in svg_cola(c) and TEMAS[c].primario in css_tema(c)
 
@@ -330,7 +330,7 @@ def test_chip_gamemaster_lleva_los_colores_de_cada_compania():
 def test_colores_de_grafico_son_distintos_entre_compañias():
     from ui.themes import COLOR_GRAFICO
 
-    assert len(set(COLOR_GRAFICO.values())) == 4
+    assert len(set(COLOR_GRAFICO.values())) == len(COLOR_GRAFICO) == 7
 
 
 def test_colas_incluidas_en_el_repositorio():

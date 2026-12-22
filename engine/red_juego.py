@@ -314,6 +314,7 @@ def resumen_final(red: RedJuego, historial: list[dict], total_turnos: int) -> di
     cuota_corto = d_corto / (d_corto + d_largo)
     aerolineas: dict[str, dict[str, dict]] = {}
     coste_t = red.coste_turno(total_turnos)
+    jugados = len(historial)  # resultado provisional: costes y ASK solo de los turnos jugados
     for rid, od in ((OD_CORTO, OD_CORTO), (OD_LARGO, OD_LARGO)):
         ruta = red.red.ruta(rid)
         for a in red.red.aerolineas_de_ruta(rid):
@@ -321,15 +322,15 @@ def resumen_final(red: RedJuego, historial: list[dict], total_turnos: int) -> di
             ing_local = sumas[od][a]["rev"]
             ing_con = sumas[OD_CONECT][aid]["rev"] * (cuota_corto if rid == OD_CORTO else 1 - cuota_corto)
             pax_con = sumas[OD_CONECT][aid]["pax"]
-            coste = coste_t[a][rid] * total_turnos
-            ask = ruta.plazas * ruta.distancia_km * ruta.n_vuelos
+            coste = coste_t[a][rid] * jugados
+            ask = ruta.plazas * ruta.distancia_km * ruta.n_vuelos * jugados / total_turnos
             pax = sumas[od][a]["pax"] + pax_con
             aerolineas.setdefault(a, {})[rid] = {
                 "ruta": rid, "alianza": aid, "ingresos_local": round(ing_local, 2), "ingresos_conectante": round(ing_con, 2),
                 "ingresos": round(ing_local + ing_con, 2), "coste": round(coste, 2),
                 "resultado": round(ing_local + ing_con - coste, 2), "ask": ask,
                 "rask": (ing_local + ing_con) / ask, "cask": coste / ask, "pax": pax,
-                "ocupacion": pax / (ruta.plazas * ruta.n_vuelos),
+                "ocupacion": pax / (ruta.plazas * ruta.n_vuelos * jugados / total_turnos) if jugados else 0.0,
             }
     al_res: dict[str, dict] = {}
     for aid, al in red.alianzas.items():
