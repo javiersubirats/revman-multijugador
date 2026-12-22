@@ -69,3 +69,23 @@ def test_reparto_proporcional_cuando_dos_od_compiten_por_un_tramo():
         k = ck(hh, d)
         vendido = res["od"][OD_CORTO]["FR"][k]["pickup"] + res["od"][OD_CONECT]["A3"].get(k, {"pickup": 0})["pickup"]
         assert vendido <= 180
+
+
+def test_vuelo_completo_no_admite_au_y_desaparece_del_t1_de_la_competencia():
+    acum = RED.acum_vacio()
+    acum[OD_CORTO]["FR"][ck("Mañana", 0)] = 180
+    j = {"precio_asiento": 5, "celdas": {ck("Mañana", 0): {"precio": 90, "au": 120}, ck("Mañana", 1): {"precio": 90, "au": 120}}}
+    s = RED.sanear(OD_CORTO, j, "FR", acum)
+    assert s["celdas"][ck("Mañana", 0)]["au"] == 0 and s["celdas"][ck("Mañana", 1)]["au"] == 120
+    assert RED.completo(OD_CORTO, "FR", "Mañana", 0, acum) and not RED.completo(OD_CORTO, "UX", "Mañana", 0, acum)
+    # el conectante de una alianza necesita plaza en los dos tramos: con el largo lleno, no hay plaza
+    for d in range(7):
+        acum[OD_LARGO]["UX"][ck("noche", d)] = 299
+    assert RED.libres(OD_CONECT, "A1", "Mañana", 0, acum) == 0 and RED.libres(OD_CONECT, "A2", "Mañana", 0, acum) > 0
+
+
+def test_cask_del_largo_radio_y_disponibilidad_de_pago_del_conectante():
+    for a, c in {"SL": 0.055, "AR": 0.067, "UX": 0.0597, "IB": 0.0647}.items():
+        assert RED.red.cask(a, OD_LARGO) == c
+    m = RED.modelos[OD_CONECT]
+    assert m.precio_referencia("Mañana", 0) < m.precio_referencia("medio dia", 0)

@@ -106,7 +106,7 @@ def ejecutar_turno(estado: dict[str, Any], completar_ia: bool) -> tuple[bool, st
             aid, od = _split(r)
             comp = comp_de_rol(r)
             j = estado["jugadas"].get(r) or jugada_ia(RED, od, comp, t, total, estado["acum"], estado["semilla"])
-            jugadas[od][comp] = RED.sanear(od, j)
+            jugadas[od][comp] = RED.sanear(od, j, comp, estado["acum"])
         res = simular_turno_red(RED, jugadas, t, total, estado["acum"], estado["semilla"])
         estado["historial"].append(res)
         estado["jugadas"] = {}
@@ -158,7 +158,9 @@ def tabla_precio_competencia(estado: dict[str, Any], od: str, comp: str) -> pd.D
     u = estado["historial"][-1]["od"][od]
     vals = {}
     for h, d in RED.celdas(od):
-        otros = [u[c][ck(h, d)]["precio"] for c in u if c != comp and u[c][ck(h, d)]["precio"] > 0]
+        # si el vuelo de un competidor se ha llenado, su casilla desaparece del T-1
+        otros = [u[c][ck(h, d)]["precio"] for c in u
+                 if c != comp and u[c][ck(h, d)]["precio"] > 0 and not RED.completo(od, c, h, d, estado["acum"])]
         vals[ck(h, d)] = round(sum(otros) / len(otros)) if otros else None
     return _df(od, vals)
 
@@ -259,10 +261,14 @@ def vista_analista(estado: dict[str, Any], rol: str) -> None:
             st.caption("Itinerario conectante: cada plaza usa un asiento del tramo corto y otro del largo. "
                        "La tarde no conecta con la salida nocturna, así que no hay demanda y no se decide.")
         dfp = _df(od, {k: v["precio"] for k, v in j["celdas"].items() if sk(k) in set(celdas)})
-        dfa = _df(od, {k: v["au"] for k, v in j["celdas"].items() if sk(k) in set(celdas)})
+        libres = {ck(h, d): RED.libres(od, comp, h, d, estado["acum"]) for h, d in celdas}
+        completos = [f"{h} {RED.ruta_de(od).dias[d]}" for h, d in celdas if libres[ck(h, d)] <= 0]
+        dfa = _df(od, {k: min(v["au"], libres[k]) for k, v in j["celdas"].items() if sk(k) in set(celdas)})
         st.caption("Precio (€) por vuelo")
         ep = st.data_editor(dfp, key=f"p_{rol}_{estado['turno']}", width="stretch", num_rows="fixed")
-        st.caption(f"AU (asientos autorizados, máx. {RED.plazas(od)})")
+        st.caption(f"AU (asientos autorizados, máx. {RED.plazas(od)} y nunca más que las plazas libres del vuelo)")
+        if completos:
+            st.warning("Vuelos completos (no admiten AU): " + ", ".join(completos))
         ea = st.data_editor(dfa, key=f"a_{rol}_{estado['turno']}", width="stretch", num_rows="fixed")
         asiento = st.number_input("Precio de asiento (ancillaries, €)", 0.0, 200.0, float(j["precio_asiento"]), 1.0,
                                   key=f"s_{rol}_{estado['turno']}")
@@ -274,7 +280,7 @@ def vista_analista(estado: dict[str, Any], rol: str) -> None:
             with FILE_LOCK:
                 est = cargar()
                 if est["turno"] == estado["turno"] and est["fase"] == "jugando":
-                    est["jugadas"][rol] = RED.sanear(od, nueva)
+                    est["jugadas"][rol] = RED.sanear(od, nueva, comp, est["acum"])
                     guardar(est)
             st.rerun()
 

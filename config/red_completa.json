@@ -83,8 +83,8 @@
      }
     },
     "MAD-EZE": {
-     "cask": 0.0572,
-     "cask_ex_fuel": 0.044,
+     "cask": 0.0597,
+     "cask_ex_fuel": 0.046,
      "calidad": {
       "ocio": 1.05,
       "negocio": 1.4
@@ -167,8 +167,8 @@
    "nombre": "Iberia",
    "rutas": {
     "MAD-EZE": {
-     "cask": 0.0674,
-     "cask_ex_fuel": 0.0519,
+     "cask": 0.0647,
+     "cask_ex_fuel": 0.0498,
      "calidad": {
       "ocio": 1.15,
       "negocio": 1.5
@@ -188,8 +188,8 @@
    "nombre": "Level",
    "rutas": {
     "MAD-EZE": {
-     "cask": 0.0403,
-     "cask_ex_fuel": 0.031,
+     "cask": 0.055,
+     "cask_ex_fuel": 0.0423,
      "calidad": {
       "ocio": 1.0,
       "negocio": 0.9
@@ -209,8 +209,8 @@
    "nombre": "Aerolíneas Argentinas",
    "rutas": {
     "MAD-EZE": {
-     "cask": 0.0747,
-     "cask_ex_fuel": 0.0575,
+     "cask": 0.067,
+     "cask_ex_fuel": 0.0516,
      "calidad": {
       "ocio": 1.25,
       "negocio": 1.65
@@ -504,9 +504,9 @@
     "demanda_base_legacy_min": 100000.0,
     "precio_ref_base": 950.0,
     "mult_ref_franja": {
-     "Mañana": 1.0,
-     "medio dia": 1.0,
-     "tarde": 1.0
+     "Mañana": 0.8,
+     "medio dia": 1.1,
+     "tarde": 1.1
     },
     "mult_ref_dia": [
      1.0,

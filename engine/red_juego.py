@@ -137,6 +137,13 @@ class RedJuego:
                 tot += acum[OD_CONECT].get(aid, {}).get(ck(h, d), 0)
         return tot
 
+    def libres(self, od: str, comp: str, h: str, d: int, acum: dict) -> int:
+        """Plazas libres de la celda: las del tramo más escaso (el conectante necesita plaza en los dos)."""
+        return max(0, min(self.capacidad_leg(g) - self.vendidos_leg(g, acum) for g in self.legs(od, comp, h, d)))
+
+    def completo(self, od: str, comp: str, h: str, d: int, acum: dict) -> bool:
+        return self.libres(od, comp, h, d, acum) <= 0
+
     def acum_vacio(self) -> dict:
         return {od: {c: {} for c in self.competidores(od)} for od in ODS}
 
@@ -155,16 +162,20 @@ class RedJuego:
     def jugada_vacia(self, od: str, comp: str) -> dict:
         return {"precio_asiento": 0.0, "celdas": {ck(h, d): {"precio": 0, "au": 0} for h, d in self.celdas(od)}}
 
-    def sanear(self, od: str, jugada: dict) -> dict:
-        """Deja solo celdas válidas, con precio entero ≥ 0 y AU entre 0 y las plazas."""
+    def sanear(self, od: str, jugada: dict, comp: Optional[str] = None, acum: Optional[dict] = None) -> dict:
+        """Deja solo celdas válidas, con precio entero ≥ 0 y AU entre 0 y las plazas.
+
+        Con ``comp`` y ``acum`` el AU también se limita a las plazas libres: si el vuelo está lleno no se pueden poner AU."""
         plazas = self.plazas(od)
         out = {"precio_asiento": max(0.0, min(200.0, float(jugada.get("precio_asiento", 0.0) or 0.0))), "celdas": {}}
         validas = {ck(h, d) for h, d in self.celdas(od)}
         for k, v in (jugada.get("celdas") or {}).items():
             if k in validas:
+                h, d = sk(k)
+                tope = plazas if acum is None or comp is None else self.libres(od, comp, h, d, acum)
                 out["celdas"][k] = {
                     "precio": max(0, int(round(float(v.get("precio", 0) or 0)))),
-                    "au": max(0, min(plazas, int(round(float(v.get("au", 0) or 0))))),
+                    "au": max(0, min(tope, int(round(float(v.get("au", 0) or 0))))),
                 }
         for k in validas:
             out["celdas"].setdefault(k, {"precio": 0, "au": 0})
