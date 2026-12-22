@@ -104,3 +104,14 @@ def test_con_pocas_plazas_libres_se_sirve_antes_el_mercado_mas_barato():
     assert local["pickup"] >= 1 and conect["pickup"] == 10 - local["pickup"] if local["pickup"] < 10 else conect["pickup"] == 0
     # lo que el conectante pedía y no pudo vender se contabiliza como ingreso desplazado
     assert conect["rechazados"] > 0 and conect["rev_desplazado"] == conect["rechazados"] * 900
+
+
+def test_los_costes_se_cargan_solo_el_dia_de_la_salida():
+    h, _ = simular_partida_red(RED, 10, 2024)
+    parcial = resumen_final(RED, h[:6], 10)
+    assert all(v["costes"] == 0 for v in parcial["alianzas"].values())
+    assert all(v["resultado"] == v["ingresos"] for v in parcial["alianzas"].values())
+    final = resumen_final(RED, h, 10)
+    assert all(v["costes"] > 0 for v in final["alianzas"].values())
+    # los ingresos del turno 6 no cambian por cerrar la partida
+    assert parcial["alianzas"]["A1"]["ingresos"] <= final["alianzas"]["A1"]["ingresos"]

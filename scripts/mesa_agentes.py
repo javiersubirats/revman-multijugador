@@ -40,6 +40,10 @@ def candado():
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+def ODS_ALIANZA(aid: str) -> list[tuple[str, str]]:
+    return [(OD_CORTO, RED.al_corto[aid]), (OD_LARGO, RED.al_largo[aid]), (OD_CONECT, aid)]
+
+
 def observacion(estado: dict, rol: str) -> dict:
     aid, od = rol.split(":", 1)
     comp = app_red.comp_de_rol(rol)
@@ -79,10 +83,9 @@ def observacion(estado: dict, rol: str) -> dict:
                          "ingreso_desplazado": round(sum(v["rev_desplazado"] for v in cel.values())),
                          "precio_medio_propio": round(sum(v["precio"] for v in cel.values()) / len(cel))})
         obs["historial_mi_mercado"] = hist
-        inf = __import__("engine.red_juego", fromlist=["x"]).resumen_final(RED, estado["historial"], estado["total_turnos"])
-        obs["clasificacion_provisional_alianzas"] = sorted(
-            ({"alianza": v["nombre"], "resultado": round(v["resultado"]), "es_la_mia": k == aid} for k, v in inf["alianzas"].items()),
-            key=lambda x: -x["resultado"])
+        obs["ingresos_acumulados_mi_alianza_eur"] = round(sum(
+            v["rev"] for reg in estado["historial"] for o in ODS_ALIANZA(aid) for v in reg["od"][o[0]][o[1]].values()))
+        obs["nota_clasificacion"] = "La clasificación no se muestra hasta el final. Los costes de los vuelos se cargan el día de la salida (tras el último turno)."
     # costes conocidos
     costes = {}
     for a, r in RED.alianzas[aid].miembros:

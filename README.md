@@ -131,3 +131,5 @@ Segunda aplicación, independiente del juego de una sola ruta: `streamlit run ap
 - Resultados por alianza (ingresos − costes), RASK y CASK, ingreso desplazado por analista y premios intermedios.
 - Configuración: `config/red_completa.json` (se regenera con `python scripts/generar_red_completa.py`). Motor: `engine/red_juego.py`.
 - PINs: se generan al crear la partida (los ve el Game Master) o se fijan con `REVMAN_GM_PIN` y `REVMAN_PIN_<alianza>_<mercado>` (por ejemplo `REVMAN_PIN_A2_PAREZE`). El estado se guarda en `salida_red/` (no se sube a git).
+
+**Costes y clasificación (RevMan Red):** los costes de los vuelos se cargan el día de la salida, después del último turno de venta; durante la partida solo hay ingresos. La clasificación y los resultados solo se muestran al final.
