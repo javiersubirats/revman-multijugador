@@ -23,10 +23,10 @@ def test_partida_completa_cumple_capacidad_y_es_determinista():
     assert h1 == h2
     for a in RED.competidores(OD_CORTO):
         for hh, d in RED.celdas(OD_CORTO):
-            assert RED.vendidos_leg(("S", a, hh, d), a1) <= 180
+            assert RED.vendidos_leg((OD_CORTO, a, hh, d), a1) <= 180
     for a in RED.competidores(OD_LARGO):
         for d in range(7):
-            assert RED.vendidos_leg(("L", a, d), a1) <= 299
+            assert RED.vendidos_leg((OD_LARGO, a, "noche", d), a1) <= 299
     assert simular_partida_red(RED, 10, 7)[0] != h1
 
 

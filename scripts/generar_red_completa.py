@@ -84,7 +84,56 @@ def generar() -> dict:
     return d
 
 
+def generar_2x2() -> dict:
+    """Red 2x2: PAR-MAD y ROM-MAD (cortos), MAD-EZE y MAD-BOG (largos), conectantes cruzados PAR-BOG y ROM-EZE."""
+    d = generar()
+    d["nombre"] = "RevMan Red 2x2: PAR-MAD, ROM-MAD, MAD-EZE, MAD-BOG, PAR-BOG y ROM-EZE vía MAD"
+    por_id = {r["id"]: r for r in d["rutas"]}
+    por_mercado = {m["id"]: m for m in d["mercados"]}
+    # --- segundo corto: ROM-MAD (1.360 km), mismas aerolíneas, calidades y perfil que en PAR-MAD
+    rom = copy.deepcopy(por_id["PAR-MAD"])
+    rom.update({"id": "ROM-MAD", "origen": "ROM", "distancia_km": 1360})
+    d["rutas"].insert(1, rom)
+    mrom = copy.deepcopy(por_mercado["PAR-MAD"])
+    mrom["id"] = mrom["ruta"] = "ROM-MAD"
+    mrom["demanda"]["demanda_base"] = 520.0
+    mrom["demanda"]["precio_ref_base"] = 96.0
+    # --- segundo largo: MAD-BOG (8.000 km), mismas aerolíneas y CASK por asiento-km que MAD-EZE
+    bog = copy.deepcopy(por_id["MAD-EZE"])
+    bog.update({"id": "MAD-BOG", "destino": "BOG", "distancia_km": 8000})
+    d["rutas"].append(bog)
+    mbog = copy.deepcopy(por_mercado["MAD-EZE"])
+    mbog["id"] = mbog["ruta"] = "MAD-BOG"
+    mbog["demanda"]["demanda_base"] = 820.0
+    mbog["demanda"]["precio_ref_base"] = 660.0
+    # --- conectantes cruzados: PAR-BOG (PAR-MAD + MAD-BOG) y ROM-EZE (ROM-MAD + MAD-EZE)
+    par_bog = copy.deepcopy(por_mercado["PAR-EZE"])
+    par_bog["id"] = "PAR-BOG"
+    par_bog["demanda"]["precio_ref_base"] = 800.0
+    rom_eze = copy.deepcopy(por_mercado["PAR-EZE"])
+    rom_eze.update({"id": "ROM-EZE", "ruta": "ROM-MAD"})
+    rom_eze["demanda"]["precio_ref_base"] = 970.0
+    d["mercados"] = [por_mercado["PAR-MAD"], mrom, por_mercado["MAD-EZE"], mbog, par_bog, rom_eze]
+    for a in d["aerolineas"]:
+        if "PAR-MAD" in a["rutas"]:
+            a["rutas"]["ROM-MAD"] = copy.deepcopy(a["rutas"]["PAR-MAD"])
+        if "MAD-EZE" in a["rutas"]:
+            a["rutas"]["MAD-BOG"] = copy.deepcopy(a["rutas"]["MAD-EZE"])
+    for al in d["alianzas"]:
+        (cc, _), (cl, _) = al["miembros"]
+        al["miembros"] = [[cc, "PAR-MAD"], [cc, "ROM-MAD"], [cl, "MAD-EZE"], [cl, "MAD-BOG"]]
+    d["conexion"].update({
+        "cortos": ["PAR-MAD", "ROM-MAD"], "largos": ["MAD-EZE", "MAD-BOG"],
+        "conectores": [{"id": "PAR-BOG", "corto": "PAR-MAD", "largo": "MAD-BOG", "volumen_relativo": 1.0},
+                       {"id": "ROM-EZE", "corto": "ROM-MAD", "largo": "MAD-EZE", "volumen_relativo": 1.0}],
+    })
+    return d
+
+
 if __name__ == "__main__":
     out = RAIZ / "config" / "red_completa.json"
     out.write_text(json.dumps(generar(), ensure_ascii=False, indent=1), encoding="utf-8")
+    print("escrito", out)
+    out = RAIZ / "config" / "red_2x2.json"
+    out.write_text(json.dumps(generar_2x2(), ensure_ascii=False, indent=1), encoding="utf-8")
     print("escrito", out)

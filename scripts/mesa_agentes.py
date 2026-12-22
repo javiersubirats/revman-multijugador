@@ -7,8 +7,8 @@ Uso (siempre con REVMAN_RED_DIR apuntando a la carpeta de la partida):
   mesa_agentes.py ver ROL                     lo que ve un analista (T-1, ocupación, competencia, plazas libres)
   mesa_agentes.py enviar ROL archivo.json     envía la jugada del turno
   mesa_agentes.py esperar TURNO [segundos]    espera a que el Game Master ejecute ese turno
-  mesa_agentes.py gm                          Game Master: ejecuta cada turno en cuanto llegan las 12 jugadas
-ROL = alianza:mercado, por ejemplo A2:MAD-EZE
+  mesa_agentes.py gm                          Game Master: ejecuta cada turno en cuanto llegan todas las jugadas
+ROL = alianza:mercado, por ejemplo A2:MAD-EZE o A2:PAR-BOG
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("REVMAN_RED_DIR", "/tmp/partida_agentes")
 import app_red  # noqa: E402
-from engine.red_juego import NOMBRE_OD, OD_CONECT, OD_CORTO, OD_LARGO, ck, sk  # noqa: E402
+from engine.red_juego import ck, sk  # noqa: E402
 
 RED = app_red.RED
 LOCK = app_red.ESTADO_DIR / ".lock"
@@ -41,7 +41,7 @@ def candado():
 
 
 def ODS_ALIANZA(aid: str) -> list[tuple[str, str]]:
-    return [(OD_CORTO, RED.al_corto[aid]), (OD_LARGO, RED.al_largo[aid]), (OD_CONECT, aid)]
+    return [(od, RED.comp_de(aid, od)) for od in RED.ods]
 
 
 def observacion(estado: dict, rol: str) -> dict:
@@ -51,17 +51,17 @@ def observacion(estado: dict, rol: str) -> dict:
     celdas = RED.celdas(od)
     acum = estado["acum"]
     obs: dict = {
-        "rol": rol, "alianza": RED.nombre_alianza(aid), "mercado": NOMBRE_OD[od], "turno": estado["turno"],
+        "rol": rol, "alianza": RED.nombre_alianza(aid), "mercado": RED.nombre_od(od), "turno": estado["turno"],
         "total_turnos": estado["total_turnos"], "plazas_por_vuelo": RED.plazas(od),
         "dias": list(ruta.dias), "celdas": [ck(h, d) for h, d in celdas],
         "plazas_libres": {ck(h, d): RED.libres(od, comp, h, d, acum) for h, d in celdas},
         "jugada_enviada_este_turno": rol in estado["jugadas"],
     }
-    if od == OD_CONECT:
+    if RED.es_conectante(od):
         obs["nota"] = ("Conectante: cada plaza usa un asiento del vuelo corto y otro del largo; "
                        "plazas_libres es el mínimo de ambos. La tarde no se puede vender.")
     obs["ocupacion_tramo_pct"] = {ck(h, d): round(100 * RED.vendidos_leg(RED.legs(od, comp, h, d)[0], acum) / RED.capacidad_leg(RED.legs(od, comp, h, d)[0])) for h, d in celdas}
-    if od == OD_CONECT:
+    if RED.es_conectante(od):
         obs["ocupacion_tramo_largo_pct"] = {ck(h, d): round(100 * RED.vendidos_leg(RED.legs(od, comp, h, d)[1], acum) / RED.capacidad_leg(RED.legs(od, comp, h, d)[1])) for h, d in celdas}
     obs["vendidos_acumulados_mi_mercado"] = {k: v for k, v in acum[od][comp].items()}
     if estado["historial"]:

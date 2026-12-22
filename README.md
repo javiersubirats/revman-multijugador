@@ -140,3 +140,9 @@ Segunda aplicación, independiente del juego de una sola ruta: `streamlit run ap
 - Rellenado de matriz (precio y AU / solo precio / solo AU) en la vista del analista.
 - T-1: «completo» cuando todos los vuelos competidores de la casilla están llenos.
 - Informes finales de texto (analista, alianza y Game Master) en `engine/debrief_red.py`; desempate del premio de gestor de capacidad por ingresos.
+
+### RevMan Red 2x2 (rama `red-multiruta-2x2`)
+- Red por defecto (`config/red_2x2.json`, generada con `python3 scripts/generar_red_completa.py`): cortos PAR-MAD y ROM-MAD, largos MAD-EZE y MAD-BOG, conectantes cruzados PAR-BOG (PAR-MAD + MAD-BOG) y ROM-EZE (ROM-MAD + MAD-EZE).
+- 4 alianzas × 6 analistas = 24 roles + Game Master. Cada alianza usa la misma aerolínea en sus dos cortos y en sus dos largos.
+- El motor lee `conexion.cortos`, `conexion.largos` y `conexion.conectores` del JSON; sin ellas funciona la red original de 3 mercados (`REVMAN_RED_CONFIG=config/red_completa.json`).
+- PIN por variable: `REVMAN_PIN_<alianza>_<od sin guión>`, por ejemplo `REVMAN_PIN_A2_PARBOG`.

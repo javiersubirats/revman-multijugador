@@ -1,0 +1,47 @@
+# Idea original: Francesc Paloma · Edición y desarrollo: Javier Subirats
+# Licencia: CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/)
+from pathlib import Path
+
+from engine.debrief_red import informe_gm
+from engine.red_juego import RedJuego, resumen_final, simular_partida_red
+
+RED = RedJuego(Path(__file__).resolve().parents[1] / "config" / "red_2x2.json")
+
+
+def test_estructura_2x2():
+    assert RED.ods == ("PAR-MAD", "ROM-MAD", "MAD-EZE", "MAD-BOG", "PAR-BOG", "ROM-EZE")
+    assert len(RED.alianzas) == 4 and len(RED.roles()) == 24
+    assert RED.competidores("ROM-MAD") == ["UX", "FR", "U2", "VY"]
+    assert RED.competidores("MAD-BOG") == ["UX", "IB", "SL", "AR"]
+    assert RED.competidores("ROM-EZE") == list(RED.alianzas)
+    assert len(RED.celdas("PAR-BOG")) == len(RED.celdas("ROM-EZE")) == 11
+
+
+def test_los_conectantes_cruzados_usan_los_tramos_correctos():
+    legs = RED.legs("PAR-BOG", "A2", "Mañana", 0)
+    assert [(g[0], g[1]) for g in legs] == [("PAR-MAD", "VY"), ("MAD-BOG", "IB")]
+    legs = RED.legs("ROM-EZE", "A2", "Mañana", 0)
+    assert [(g[0], g[1]) for g in legs] == [("ROM-MAD", "VY"), ("MAD-EZE", "IB")]
+
+
+def test_partida_2x2_respeta_capacidad_y_reparte_el_ingreso():
+    hist, acum = simular_partida_red(RED, 10, 2025)
+    for od in RED.ods:
+        for c in RED.competidores(od):
+            for h, d in RED.celdas(od):
+                for g in RED.legs(od, c, h, d):
+                    assert RED.vendidos_leg(g, acum) <= RED.capacidad_leg(g)
+    inf = resumen_final(RED, hist, 10)
+    total_od = sum(v["rev"] for reg in hist for od in RED.ods for cel in reg["od"][od].values() for v in cel.values())
+    assert abs(sum(a["ingresos"] for a in inf["alianzas"].values()) - total_od) < 1.0
+    assert all(a["costes"] > 0 and a["resultado"] > 0 for a in inf["alianzas"].values())
+    for rid in RED.cortos + RED.largos:
+        assert f"mejor_aerolinea_{rid}" in inf["premios"]
+    assert inf["premios"]["mejor_od_conectante"]["rol"].split(":")[1] in RED.conectores
+    assert "PAR-BOG" in informe_gm(RED, inf) and "ROM-EZE" in informe_gm(RED, inf)
+
+
+def test_sin_costes_hasta_el_cierre_y_gm_estimado():
+    hist, _ = simular_partida_red(RED, 4, 3)
+    assert resumen_final(RED, hist[:2], 4)["alianzas"]["A1"]["costes"] == 0
+    assert resumen_final(RED, hist[:2], 4, estimar_costes=True)["alianzas"]["A1"]["costes"] > 0

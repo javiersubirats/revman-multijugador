@@ -1,6 +1,6 @@
 # Idea original: Francesc Paloma · Edición y desarrollo: Javier Subirats
 # Licencia: CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/)
-"""RevMan Red: simulador multijugador de la red PAR-MAD, MAD-EZE y PAR-EZE (4 alianzas × 3 analistas)."""
+"""RevMan Red: simulador multijugador de la red (por defecto 2x2: 2 cortos, 2 largos y 2 conectantes; 4 alianzas × 6 analistas)."""
 from __future__ import annotations
 
 import hmac
@@ -16,7 +16,7 @@ import pandas as pd
 import streamlit as st
 
 from engine.red_juego import (
-    NOMBRE_OD, OD_CONECT, OD_CORTO, OD_LARGO, ODS, RedJuego, ck, jugada_ia, resumen_final, simular_turno_red, sk,
+    RedJuego, ck, jugada_ia, resumen_final, simular_turno_red, sk,
 )
 from engine.debrief_red import informe_alianza, informe_analista, informe_gm
 from engine.reloj import CSS_CRONOMETRO, avanzar_reloj, cargar_reloj, html_cronometro, reiniciar_reloj, reiniciar_turno
@@ -28,7 +28,7 @@ RAIZ = Path(__file__).resolve().parent
 ESTADO_DIR = Path(os.environ.get("REVMAN_RED_DIR") or RAIZ / "salida_red")
 ESTADO_FILE = ESTADO_DIR / "estado_red.json"
 FILE_LOCK = threading.RLock()
-RED = RedJuego()
+RED = RedJuego(Path(os.environ.get("REVMAN_RED_CONFIG") or RAIZ / "config" / "red_2x2.json"))
 TOTAL_TURNOS_DEFECTO = 10
 
 
@@ -87,12 +87,12 @@ def _split(rol: str) -> tuple[str, str]:
 
 def comp_de_rol(rol: str) -> str:
     aid, od = _split(rol)
-    return aid if od == OD_CONECT else RED.aerolinea_de_rol(aid, od)
+    return RED.comp_de(aid, od)
 
 
 def etiqueta_rol(rol: str) -> str:
     aid, od = _split(rol)
-    return f"{RED.nombre_alianza(aid)} · {NOMBRE_OD[od]}"
+    return f"{RED.nombre_alianza(aid)} · {RED.nombre_od(od)}"
 
 
 # ----------------------------------------------------------------------------- cronómetro
@@ -127,7 +127,7 @@ def ejecutar_turno(estado: dict[str, Any], completar_ia: bool) -> tuple[bool, st
         faltan = [r for r in RED.roles() if r not in estado["jugadas"]]
         if faltan and not completar_ia:
             return False, f"Faltan {len(faltan)} jugadas: " + ", ".join(etiqueta_rol(r) for r in faltan)
-        jugadas: dict[str, dict] = {od: {} for od in ODS}
+        jugadas: dict[str, dict] = {od: {} for od in RED.ods}
         for r in RED.roles():
             aid, od = _split(r)
             comp = comp_de_rol(r)
@@ -171,12 +171,12 @@ def tabla_ocupacion(estado: dict[str, Any], od: str, comp: str) -> pd.DataFrame:
     return _df(od, vals)
 
 
-def tabla_ocupacion_largo(estado: dict[str, Any], comp: str) -> pd.DataFrame:
+def tabla_ocupacion_largo(estado: dict[str, Any], od: str, comp: str) -> pd.DataFrame:
     vals = {}
-    for h, d in RED.celdas(OD_CONECT):
-        g = RED.legs(OD_CONECT, comp, h, d)[1]
+    for h, d in RED.celdas(od):
+        g = RED.legs(od, comp, h, d)[1]
         vals[ck(h, d)] = round(100 * RED.vendidos_leg(g, estado["acum"]) / RED.capacidad_leg(g), 0)
-    return _df(OD_CONECT, vals)
+    return _df(od, vals)
 
 
 def tabla_precio_competencia(estado: dict[str, Any], od: str, comp: str) -> pd.DataFrame:
@@ -216,8 +216,8 @@ def panel_t1(estado: dict[str, Any], od: str, comp: str, titulo: str | None = No
     c3.metric("Desplazado T-1", _corto(desp), help="Ingresos que habrías cobrado si el tramo no se hubiera llenado.")
     fm = {"Pick-up (pasajeros captados)": tabla_ultimo(estado, od, comp, "pickup"),
           "Ocupación acumulada del tramo (%)": tabla_ocupacion(estado, od, comp)}
-    if od == OD_CONECT:
-        fm["Ocupación acumulada del tramo largo (%)"] = tabla_ocupacion_largo(estado, comp)
+    if RED.es_conectante(od):
+        fm["Ocupación acumulada del tramo largo (%)"] = tabla_ocupacion_largo(estado, od, comp)
     fm["Precio medio de la competencia (€)"] = tabla_precio_competencia(estado, od, comp)
     fm["Ingreso desplazado (€)"] = tabla_ultimo(estado, od, comp, "rev_desplazado")
     for nombre, df in fm.items():
@@ -233,7 +233,7 @@ def grafica_precios(estado: dict[str, Any], od: str) -> None:
         fila = {"Turno": reg["turno"]}
         for c, celdas in reg["od"][od].items():
             ps = [v["precio"] for v in celdas.values() if v["precio"] > 0]
-            fila[c if od != OD_CONECT else RED.nombre_alianza(c)] = sum(ps) / len(ps) if ps else None
+            fila[RED.nombre_alianza(c) if RED.es_conectante(od) else c] = sum(ps) / len(ps) if ps else None
         filas.append(fila)
     st.caption("Evolución del precio medio de los competidores")
     st.line_chart(pd.DataFrame(filas).set_index("Turno"))
@@ -248,28 +248,26 @@ def jugada_inicial(estado: dict[str, Any], od: str, comp: str) -> dict:
 
 
 def _alianza_de_comp(od: str, comp: str) -> str:
-    if od == OD_CONECT:
-        return comp
-    return (RED.corto if od == OD_CORTO else RED.largo)[comp].id
+    return RED.alianza_de_comp(od, comp)
 
 
 def vista_analista(estado: dict[str, Any], rol: str) -> None:
     aid, od = _split(rol)
     comp = comp_de_rol(rol)
-    codigo = comp if od != OD_CONECT else RED.al_corto[aid]
+    codigo = RED.aerolinea_de_rol(aid, od) if RED.es_conectante(od) else comp
     t = tema(codigo)
     st.markdown(
         f'<div style="display:flex;align-items:center;gap:12px;background:{t.primario};color:{t.texto_sobre_primario};'
         f'border-bottom:4px solid {t.secundario};border-radius:12px;padding:8px 14px;">'
         f'<span style="background:rgba(255,255,255,.92);border-radius:8px;padding:4px 7px;line-height:0;">{cola_html(codigo, 40)}</span>'
-        f'<div><b style="font-size:20px">{RED.nombre_alianza(aid)} · {NOMBRE_OD[od]}</b><br>'
+        f'<div><b style="font-size:20px">{RED.nombre_alianza(aid)} · {RED.nombre_od(od)}</b><br>'
         f'<span style="opacity:.9">Turno {min(estado["turno"], estado["total_turnos"])} de {estado["total_turnos"]}</span></div></div>',
         unsafe_allow_html=True,
     )
     if estado["fase"] == "final":
         vista_final(estado, rol)
         return
-    guia = instrucciones_analista_md(RED.nombre_alianza(aid), NOMBRE_OD[od], estado["total_turnos"])
+    guia = instrucciones_analista_md(RED.nombre_alianza(aid), RED.nombre_od(od), estado["total_turnos"], RED)
     with st.expander("📖 Guía del analista", expanded=estado["turno"] == 1 and not estado["historial"]):
         st.markdown(guia)
         st.download_button("Descargar guía (.md)", guia, f"guia_{rol.replace(':', '_')}.md", "text/markdown", key=f"dl_guia_{rol}")
@@ -281,10 +279,10 @@ def vista_analista(estado: dict[str, Any], rol: str) -> None:
         if estado["opciones"].get("ver_alianza"):
             st.divider()
             st.markdown("**Datos de tus compañeros de alianza**")
-            for od2 in ODS:
+            for od2 in RED.ods:
                 if od2 != od:
-                    comp2 = aid if od2 == OD_CONECT else RED.aerolinea_de_rol(aid, od2)
-                    panel_t1(estado, od2, comp2, NOMBRE_OD[od2])
+                    comp2 = RED.comp_de(aid, od2)
+                    panel_t1(estado, od2, comp2, RED.nombre_od(od2))
     with der:
         st.subheader("Tu decisión")
         enviada = rol in estado["jugadas"]
@@ -292,8 +290,9 @@ def vista_analista(estado: dict[str, Any], rol: str) -> None:
             st.success("Jugada enviada para este turno. Puedes modificarla y volver a enviarla hasta que el Game Master ejecute el turno.")
         j = jugada_inicial(estado, od, comp)
         celdas = RED.celdas(od)
-        if od == OD_CONECT:
-            st.caption("Itinerario conectante: cada plaza usa un asiento del tramo corto y otro del largo. "
+        if RED.es_conectante(od):
+            rs, rl = RED.conectores[od]
+            st.caption(f"Itinerario conectante: cada plaza usa un asiento de {rs} y otro de {rl}. "
                        "La tarde no conecta con la salida nocturna, así que no hay demanda y no se decide.")
         libres = {ck(h, d): RED.libres(od, comp, h, d, estado["acum"]) for h, d in celdas}
         completos = [f"{h} {RED.ruta_de(od).dias[d]}" for h, d in celdas if libres[ck(h, d)] <= 0]
@@ -377,9 +376,9 @@ def tablas_resultados(inf: dict[str, Any], final: bool = True) -> None:
     st.dataframe(pd.DataFrame(filas), width="stretch", hide_index=True)
     st.markdown("#### Premios intermedios")
     p = inf["premios"]
-    st.markdown(
-        f"- **Mejor aerolínea PAR-MAD:** {p['mejor_aerolinea_PAR-MAD']['aerolinea']} ({_eur(p['mejor_aerolinea_PAR-MAD']['valor'])})\n"
-        f"- **Mejor aerolínea MAD-EZE:** {p['mejor_aerolinea_MAD-EZE']['aerolinea']} ({_eur(p['mejor_aerolinea_MAD-EZE']['valor'])})\n"
+    lineas = [f"- **Mejor aerolínea {rid}:** {p[f'mejor_aerolinea_{rid}']['aerolinea']} ({_eur(p[f'mejor_aerolinea_{rid}']['valor'])})"
+              for rid in RED.cortos + RED.largos]
+    st.markdown("\n".join(lineas) + "\n" +
         f"- **Mejor RASK relativo:** {p['mejor_rask_relativo']['aerolinea']} en {p['mejor_rask_relativo']['ruta']} "
         f"({p['mejor_rask_relativo']['valor']:.2f}× la media de su ruta)\n"
         f"- **Mejor gestor de capacidad:** {etiqueta_rol(p['mejor_gestor_capacidad']['rol'])} "
@@ -432,7 +431,7 @@ def vista_gm(estado: dict[str, Any]) -> None:
     c1.metric("Turno", f"{min(estado['turno'], estado['total_turnos'])} / {estado['total_turnos']}")
     c2.metric("Jugadas recibidas", f"{len(estado['jugadas'])} / {len(RED.roles())}")
     c3.metric("Fase", "Partida terminada" if estado["fase"] == "final" else "En juego")
-    guia = instrucciones_gm_md(estado["total_turnos"])
+    guia = instrucciones_gm_md(estado["total_turnos"], RED)
     with st.expander("📖 Guía del Game Master"):
         st.markdown(guia)
         st.download_button("Descargar guía (.md)", guia, "guia_game_master_red.md", "text/markdown", key="dl_guia_gm")
