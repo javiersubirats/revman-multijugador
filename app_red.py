@@ -50,7 +50,7 @@ def _estado_inicial(total_turnos: int = TOTAL_TURNOS_DEFECTO, semilla: int = 202
     return {
         "version": 1, "total_turnos": total_turnos, "turno": 1, "semilla": semilla, "fase": "jugando",
         "pins": pins, "jugadas": {}, "historial": [], "acum": RED.acum_vacio(),
-        "opciones": {"ver_alianza": False}, "informe": None, "ultima_actualizacion": "",
+        "opciones": {"ver_alianza": False}, "escala_demanda": {}, "eventos_demanda": [], "informe": None, "ultima_actualizacion": "",
     }
 
 
@@ -133,7 +133,7 @@ def ejecutar_turno(estado: dict[str, Any], completar_ia: bool) -> tuple[bool, st
             comp = comp_de_rol(r)
             j = estado["jugadas"].get(r) or jugada_ia(RED, od, comp, t, total, estado["acum"], estado["semilla"])
             jugadas[od][comp] = RED.sanear(od, j, comp, estado["acum"])
-        res = simular_turno_red(RED, jugadas, t, total, estado["acum"], estado["semilla"])
+        res = simular_turno_red(RED, jugadas, t, total, estado["acum"], estado["semilla"], estado.get("escala_demanda") or {})
         estado["historial"].append(res)
         estado["jugadas"] = {}
         estado["turno"] = t + 1
@@ -428,6 +428,48 @@ def vista_final(estado: dict[str, Any], rol: str | None = None) -> None:
 
 
 # ----------------------------------------------------------------------------- vista del Game Master
+def aplicar_escala_demanda(estado: dict[str, Any], nuevas: dict[str, float]) -> int:
+    """Fija el multiplicador de demanda por mercado (efectivo desde el turno que se ejecute a continuación). Devuelve cuántos cambian."""
+    escala = estado.setdefault("escala_demanda", {})
+    cambios = 0
+    for od, f in nuevas.items():
+        if od not in RED.ods:
+            continue
+        f = round(min(3.0, max(0.1, float(f))), 3)
+        if abs(f - float(escala.get(od, 1.0))) > 1e-9:
+            escala[od] = f
+            estado.setdefault("eventos_demanda", []).append({"turno": estado["turno"], "od": od, "factor": f})
+            cambios += 1
+    guardar(estado)
+    return cambios
+
+
+def panel_demanda(estado: dict[str, Any]) -> None:
+    with st.expander("📉📈 Demanda por mercado (crisis / crecimiento)", expanded=False):
+        st.caption("Multiplica la demanda base de cada mercado. 100 % = normal, 70 % = crisis, 120 % = crecimiento. "
+                   f"Se aplica al ejecutar el turno {estado['turno']} y los siguientes, hasta que lo cambies. Rango 10 %–300 %.")
+        escala = estado.get("escala_demanda") or {}
+        g1, g2 = st.columns([3, 1])
+        masivo = g1.slider("Todos los mercados (%)", 10, 300, 100, 5, key="esc_todos")
+        if g2.button("Aplicar a todos", key="esc_aplicar_todos"):
+            n = aplicar_escala_demanda(estado, {od: masivo / 100 for od in RED.ods})
+            st.success(f"{n} mercados cambiados.")
+            st.rerun()
+        filas = [{"Mercado": RED.nombre_od(od), "Demanda (%)": round(100 * float(escala.get(od, 1.0)))} for od in RED.ods]
+        ed = st.data_editor(pd.DataFrame(filas), hide_index=True, width="stretch", key="esc_editor",
+                            disabled=["Mercado"], column_config={"Demanda (%)": st.column_config.NumberColumn(min_value=10, max_value=300, step=5)})
+        if st.button("Guardar demanda por mercado", key="esc_guardar"):
+            nuevas = {od: float(v) / 100 for od, v in zip(RED.ods, ed["Demanda (%)"])}
+            n = aplicar_escala_demanda(estado, nuevas)
+            st.success(f"{n} mercados cambiados." if n else "Sin cambios.")
+            if n:
+                st.rerun()
+        if estado.get("eventos_demanda"):
+            st.caption("Historial de cambios")
+            st.dataframe(pd.DataFrame([{"Desde el turno": e["turno"], "Mercado": RED.nombre_od(e["od"]), "Demanda (%)": round(100 * e["factor"])}
+                                       for e in estado["eventos_demanda"]]), hide_index=True, width="stretch")
+
+
 def vista_gm(estado: dict[str, Any]) -> None:
     st.header("Game Master · RevMan Red")
     c1, c2, c3 = st.columns(3)
@@ -456,6 +498,8 @@ def vista_gm(estado: dict[str, Any]) -> None:
             estado["opciones"]["ver_alianza"] = ver
             guardar(estado)
             st.rerun()
+    if estado["fase"] == "jugando":
+        panel_demanda(estado)
     with st.expander("Claves de acceso", expanded=estado["turno"] == 1 and not estado["historial"]):
         st.caption("Reparte a cada analista su clave. Se generan al crear la partida (o vienen de variables/secrets REVMAN_PIN_*).")
         filas = [{"Analista": etiqueta_rol(r), "PIN": estado["pins"][r]} for r in RED.roles()]

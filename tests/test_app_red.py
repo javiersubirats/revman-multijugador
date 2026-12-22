@@ -79,3 +79,27 @@ def test_informes_finales_y_desempate():
     for a in inf["alianzas"]:
         assert "Resultado" in informe_alianza(red, inf, a)
     assert "Clasificación" in informe_gm(red, inf)
+
+
+def test_gm_ajusta_demanda_por_mercado(tmp_path, monkeypatch):
+    monkeypatch.setenv("REVMAN_RED_DIR", str(tmp_path))
+    import app_red
+    importlib.reload(app_red)
+
+    def pax_turno(est):
+        return sum(x["pickup"] for d in est["historial"][-1]["od"]["PAR-MAD"].values() for x in d.values())
+
+    base = app_red.cargar()
+    app_red.ejecutar_turno(base, True)
+    normal = pax_turno(base)
+    (tmp_path / "estado_red.json").unlink()
+    est = app_red.cargar()
+    assert app_red.aplicar_escala_demanda(est, {"PAR-MAD": 0.5, "XXX": 2.0, "MAD-EZE": 9.0}) == 2
+    assert est["escala_demanda"] == {"PAR-MAD": 0.5, "MAD-EZE": 3.0}
+    assert app_red.aplicar_escala_demanda(est, {"PAR-MAD": 0.5}) == 0
+    app_red.ejecutar_turno(est, True)
+    assert pax_turno(est) < 0.75 * normal
+    assert est["eventos_demanda"][0] == {"turno": 1, "od": "PAR-MAD", "factor": 0.5}
+    gm = _entrar("Game Master", est["pins"]["GM"])
+    assert not gm.exception
+    assert any("Demanda por mercado" in e.label for e in gm.expander)

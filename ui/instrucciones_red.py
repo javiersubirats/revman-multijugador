@@ -54,6 +54,7 @@ La partida dura **{total_turnos} turnos**. Cada turno cada analista envía preci
 1. Mira el cronómetro y la tabla de jugadas recibidas.
 2. Pulsa **Ejecutar turno** cuando estén todas, o marca «Completar con IA» para rellenar las pendientes.
 3. Si hace falta, **Reiniciar cronómetro del turno** vuelve a poner a cero el tiempo del turno.
+4. Para simular una **crisis o un crecimiento**, abre «Demanda por mercado (crisis / crecimiento)» y cambia el % de cada mercado (100 % = normal; 70 % = crisis; 120 % = crecimiento) o aplica el mismo % a todos. Se aplica desde el turno que vas a ejecutar y queda registrado.
 
 ## Qué ve cada uno
 - Los analistas ven su T-1: pick-up, ocupación, precio medio de la competencia, ingreso desplazado. No ven la clasificación.

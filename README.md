@@ -146,3 +146,4 @@ Segunda aplicación, independiente del juego de una sola ruta: `streamlit run ap
 - 4 alianzas × 8 analistas = 32 roles + Game Master. Cada alianza usa la misma aerolínea en sus dos cortos y en sus dos largos.
 - El motor lee `conexion.cortos`, `conexion.largos` y `conexion.conectores` del JSON; sin ellas funciona la red original de 3 mercados (`REVMAN_RED_CONFIG=config/red_completa.json`).
 - PIN por variable: `REVMAN_PIN_<alianza>_<od sin guión>`, por ejemplo `REVMAN_PIN_A2_PARBOG`.
+- El GM puede cambiar en la UI la demanda de cada mercado (10 %–300 %, 100 % = normal) para introducir crisis o crecimientos; se aplica desde el siguiente turno ejecutado y se guarda en la copia de seguridad (`escala_demanda`, `eventos_demanda`).

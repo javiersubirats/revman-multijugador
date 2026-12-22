@@ -215,9 +215,13 @@ class RedJuego:
 
 # ====================================================================== simulación de un turno
 def simular_turno_red(
-    red: RedJuego, jugadas: dict, turno: int, total_turnos: int, acum: dict, semilla: int = 2024
+    red: RedJuego, jugadas: dict, turno: int, total_turnos: int, acum: dict, semilla: int = 2024,
+    escala_demanda: Optional[dict] = None,
 ) -> dict:
-    """Simula un turno. ``jugadas[od][comp]`` = jugada saneada. Actualiza ``acum`` y devuelve el detalle del turno."""
+    """Simula un turno. ``jugadas[od][comp]`` = jugada saneada. Actualiza ``acum`` y devuelve el detalle del turno.
+
+    ``escala_demanda[od]`` multiplica la demanda base del mercado ``od`` (1,0 = normal; 0,7 = crisis; 1,2 = crecimiento)."""
+    escala_demanda = escala_demanda or {}
     sembrado = {od: i * 7919 for i, od in enumerate(red.ods)}
     pedido: dict[tuple, dict] = {}  # (od, comp, celda) -> datos
     for od in red.ods:
@@ -234,7 +238,7 @@ def simular_turno_red(
                 libre = min(red.capacidad_leg(g) - red.vendidos_leg(g, acum) for g in red.legs(od, c, h, d))
                 caps[c] = max(0, min(int(cel["au"]), libre)) if precios[c] > 0 else 0
             capt, perd, _ = modelo.asignar_demanda_celda(
-                h, d, turno, total_turnos, red.base(od, h), precios, asientos, caps, semilla=semilla + sembrado[od]
+                h, d, turno, total_turnos, red.base(od, h) * float(escala_demanda.get(od, 1.0)), precios, asientos, caps, semilla=semilla + sembrado[od]
             )
             for c in comps:
                 pedido[(od, c, k)] = {
