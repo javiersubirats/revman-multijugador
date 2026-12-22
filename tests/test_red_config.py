@@ -151,3 +151,25 @@ def test_dos_modelos_de_demanda_no_comparten_estado():
     largo = modelo_desde_red(red, "MAD-EZE")
     assert largo.precio_referencia("noche", 4) > 5 * MODELO_ACTUAL.precio_referencia("tarde", 4)
     assert precio_referencia("tarde", 4) == MODELO_ACTUAL.precio_referencia("tarde", 4)  # el modelo actual no cambia
+
+
+def test_simular_turno_acepta_modelo_y_operadores_explicitos():
+    from domain.models import OPERADORES
+    from engine.demand import MODELO_ACTUAL
+    from run_game import PERFILES_IA, obtener_estado_acumulado_previo, simular_turno
+
+    jugadas = {
+        op: {"precio_asiento": 5.0, "entradas": [
+            {"horario": h, "dia_idx": d, "precio": 90, "au": 120}
+            for h in ("Mañana", "medio dia", "tarde") for d in range(7) if (h, d) not in MODELO_ACTUAL.bloqueadas
+        ]}
+        for op in OPERADORES
+    }
+    ocup, _, _ = obtener_estado_acumulado_previo([])
+    por_defecto = simular_turno(jugadas, 1, ocup, total_turnos=10)
+    explicito = simular_turno(jugadas, 1, ocup, total_turnos=10, modelo=MODELO_ACTUAL, operadores=OPERADORES)
+    assert por_defecto.resultados_actuales == explicito.resultados_actuales
+    # con solo dos aerolíneas en la ruta, solo se simulan esas dos
+    dos = OPERADORES[:2]
+    parcial = simular_turno({op: jugadas[op] for op in dos}, 1, ocup, total_turnos=10, operadores=dos)
+    assert set(parcial.resultados_actuales) == set(dos)

@@ -23,6 +23,8 @@ from engine.demand import (  # noqa: E402  (modelo de demanda v2; se reexportan 
     DEMANDA_BASE_DEFAULT,
     DEMANDA_BASE_LEGACY_MIN,
     DISTRIBUCIONES_DOW_TURNO,
+    MODELO_ACTUAL,
+    ModeloDemanda,
     asignar_demanda_celda,
     repartir_demanda,
 )
@@ -179,7 +181,14 @@ def simular_turno(
     total_turnos: int = 3,
     demanda_base: float = DEMANDA_BASE_DEFAULT,
     semilla: int = 2024,
+    modelo: Optional[ModeloDemanda] = None,
+    operadores: Optional[tuple] = None,
 ) -> EstadoTurno:
+    """Simula un turno de una ruta. Sin ``modelo`` ni ``operadores`` usa la ruta principal de la configuración."""
+    modelo = modelo or MODELO_ACTUAL
+    operadores = tuple(operadores) if operadores is not None else OPERADORES
+    capacidad_maxima = modelo.plazas
+    bloqueadas = modelo.bloqueadas
     estado = EstadoTurno(numero_turno=numero_turno, turno_actual=Turno.MANANA)
     dias_lista = list(DiaSemana)
 
@@ -190,7 +199,7 @@ def simular_turno(
 
         for h in Turno:
             for d_idx, d in enumerate(dias_lista):
-                if (h.value, d_idx) in BLOQUEADAS:
+                if (h.value, d_idx) in bloqueadas:
                     estado.jugada_actual[op][SlotTarifario.UNICO][d][h] = CeldaJugada(
                         disponible=False, precio=0, au=0
                     )
@@ -200,10 +209,10 @@ def simular_turno(
         for ent in data["entradas"]:
             h = Turno(ent["horario"])
             d_idx = int(ent["dia_idx"])
-            if (h.value, d_idx) in BLOQUEADAS:
+            if (h.value, d_idx) in bloqueadas:
                 continue
             d = dias_lista[d_idx]
-            au_tope = min(CAPACIDAD_MAXIMA, max(1, int(ent["au"])))
+            au_tope = min(capacidad_maxima, max(1, int(ent["au"])))
             precio_int = max(0, int(round(float(ent["precio"]))))
             estado.jugada_actual[op][SlotTarifario.UNICO][d][h] = CeldaJugada(
                 disponible=True, precio=precio_int, au=au_tope
@@ -217,25 +226,25 @@ def simular_turno(
     for h in Turno:
         h_val = h.value
         for d_idx, d in enumerate(dias_lista):
-            if (h_val, d_idx) in BLOQUEADAS:
+            if (h_val, d_idx) in bloqueadas:
                 continue
 
             precios, asientos, capacidades = {}, {}, {}
-            for op in OPERADORES:
+            for op in operadores:
                 celda = estado.jugada_actual[op][SlotTarifario.UNICO][d][h]
                 res = estado.resultados_actuales[op][SlotTarifario.UNICO][d][h]
                 precios[op] = max(0, int(celda.precio))
                 asientos[op] = getattr(res, "_seat", 0.0)
                 ya_ocupados = ocup_prev.get(op.value, {}).get(h_val, [0] * 7)[d_idx]
-                plazas_libres_avion = max(0, CAPACIDAD_MAXIMA - ya_ocupados)
+                plazas_libres_avion = max(0, capacidad_maxima - ya_ocupados)
                 capacidades[op] = min(celda.au, plazas_libres_avion) if celda.disponible else 0
 
-            capturados, perdidos, _mercado = asignar_demanda_celda(
+            capturados, perdidos, _mercado = modelo.asignar_demanda_celda(
                 h_val, d_idx, numero_turno, total_turnos, demanda_base,
                 precios, asientos, capacidades, semilla=semilla,
             )
 
-            for op in OPERADORES:
+            for op in operadores:
                 celda = estado.jugada_actual[op][SlotTarifario.UNICO][d][h]
                 res = estado.resultados_actuales[op][SlotTarifario.UNICO][d][h]
                 n = capturados[op]
