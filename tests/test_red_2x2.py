@@ -82,3 +82,18 @@ def test_conectantes_tienen_demanda_propia(tmp_path):
     b = RedJuego(otro)
     assert b.base3 == a.base3
     assert a.base3["PAR-EZE"] == 750.0 and a.base3["ROM-BOG"] == 700.0
+
+
+def test_informe_analista_incluye_spill_y_spoilage():
+    from engine.debrief_red import informe_analista, spoilage_rol
+    from engine.red_juego import RedJuego, resumen_final, simular_partida_red
+    red = RedJuego(__import__("pathlib").Path(__file__).resolve().parent.parent / "config" / "red_2x2.json")
+    hist, _ = simular_partida_red(red, 3, 2026)
+    inf = resumen_final(red, hist, 3)
+    for rol in ("A1:PAR-MAD", "A2:PAR-EZE"):
+        txt = informe_analista(red, inf, rol)
+        assert "Spill" in txt and "Spoilage" in txt
+        v = inf["roles"][rol]
+        assert v["spill_llenos_pax"] >= 0 and v["spill_au_pax"] >= 0 and v["spill_ingreso"] >= v["rev_desplazado"] - 1e-6
+        sp = spoilage_rol(red, inf, rol)
+        assert 0 <= sp["pct"] <= 1 and sp["vacios"] >= 0

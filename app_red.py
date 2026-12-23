@@ -20,7 +20,7 @@ from engine.formato import leer as _leer, num as _num, pct as _pct
 from engine.red_juego import (
     RedJuego, ck, jugada_ia, resumen_final, simular_turno_red, sk,
 )
-from engine.debrief_red import informe_alianza, informe_analista, informe_gm
+from engine.debrief_red import informe_alianza, informe_analista, informe_gm, spoilage_rol
 from engine.reloj import CSS_CRONOMETRO, avanzar_reloj, cargar_reloj, html_cronometro, reiniciar_reloj, reiniciar_turno
 from ui.credits import pie_html_streamlit
 from ui.instrucciones_red import instrucciones_analista_md, instrucciones_gm_md
@@ -449,8 +449,11 @@ def vista_final(estado: dict[str, Any], rol: str | None = None) -> None:
         st.download_button("Descargar todos los informes (.md)", todos, "informes_revman_red.md", "text/markdown", key="dl_inf_gm")
     if rol:
         v = inf["roles"][rol]
+        sp = spoilage_rol(RED, inf, rol)
         st.info(f"Tu OD: {_eur(v['ingresos'])} de ingresos, {_num(v['pax'])} pasajeros, yield {_eur(v['yield'])}. "
-                f"Dejaste de ingresar {_eur(v['rev_desplazado'])} ({_pct(v['desplazamiento'])}) por desplazamiento.")
+                f"Dejaste de ingresar {_eur(v['rev_desplazado'])} ({_pct(v['desplazamiento'])}) por desplazamiento. "
+                f"Spill: {_num(v['spill_llenos_pax'] + v['spill_au_pax'])} pasajeros sin atender ({_eur(v['spill_ingreso'])}). "
+                f"Spoilage: {_num(sp['vacios'])} asientos vacíos ({_pct(sp['pct'])} de la capacidad, {_eur(sp['valor'])}).")
 
 
 # ----------------------------------------------------------------------------- vista del Game Master

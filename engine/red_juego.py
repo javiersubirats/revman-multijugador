@@ -331,7 +331,7 @@ def simular_partida_red(red: RedJuego, total_turnos: int = 10, semilla: int = 20
 # ====================================================================== métricas y premios
 def resumen_final(red: RedJuego, historial: list[dict], total_turnos: int, estimar_costes: bool = False) -> dict[str, Any]:
     """Resultados por aerolínea y ruta, por alianza y por analista, con los premios intermedios."""
-    sumas = {od: {c: {"rev": 0.0, "pax": 0, "desp": 0.0, "rech": 0} for c in red.competidores(od)} for od in red.ods}
+    sumas = {od: {c: {"rev": 0.0, "pax": 0, "desp": 0.0, "rech": 0, "perd": 0, "perd_rev": 0.0} for c in red.competidores(od)} for od in red.ods}
     for reg in historial:
         for od in red.ods:
             for c, celdas in reg["od"][od].items():
@@ -341,6 +341,8 @@ def resumen_final(red: RedJuego, historial: list[dict], total_turnos: int, estim
                     s["pax"] += v["pickup"]
                     s["desp"] += v["rev_desplazado"]
                     s["rech"] += v["rechazados"]
+                    s["perd"] += v["perd_cap"]
+                    s["perd_rev"] += v["perd_cap"] * v["precio"]
     cuota_corto = {}
     for oid, (rs, rl) in red.conectores.items():
         d_c, d_l = red.red.ruta(rs).distancia_km, red.red.ruta(rl).distancia_km
@@ -390,6 +392,9 @@ def resumen_final(red: RedJuego, historial: list[dict], total_turnos: int, estim
                 "alianza": aid, "od": od, "comp": comp, "ingresos": round(s["rev"], 2), "pax": s["pax"],
                 "yield": s["rev"] / s["pax"] if s["pax"] else 0.0, "rev_desplazado": round(s["desp"], 2),
                 "desplazamiento": s["desp"] / (s["rev"] + s["desp"]) if (s["rev"] + s["desp"]) > 0 else 0.0,
+                # spill: demanda que no se pudo atender (AU / plazas agotadas al pedir, o vuelo lleno al repartir)
+                "spill_llenos_pax": s["rech"], "spill_au_pax": s["perd"],
+                "spill_ingreso": round(s["desp"] + s["perd_rev"], 2),
             }
     premios: dict[str, Any] = {}
     rutas_fisicas = red.cortos + red.largos
