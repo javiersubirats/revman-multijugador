@@ -128,7 +128,7 @@ def test_t1_detalle_de_competidores_y_alianza_solo_ocupacion(tmp_path, monkeypat
     assert not any("vía MAD" in n for n in nombres_od)
 
 
-def test_resultados_finales_con_y_sin_spill(tmp_path, monkeypatch):
+def test_resultados_finales_recalcula_copias_antiguas(tmp_path, monkeypatch):
     monkeypatch.setenv("REVMAN_RED_DIR", str(tmp_path))
     import app_red
     importlib.reload(app_red)
@@ -147,4 +147,4 @@ def test_resultados_finales_con_y_sin_spill(tmp_path, monkeypatch):
     app_red.guardar(est)
     at = _entrar(app_red.etiqueta_rol(rol), est["pins"][rol])
     assert not at.exception
-    assert not any("Spill y spoilage" in m.value for m in at.markdown)
+    assert any("Spill y spoilage" in m.value for m in at.markdown)  # se recalcula desde el historial

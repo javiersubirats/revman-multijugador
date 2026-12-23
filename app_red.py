@@ -427,6 +427,8 @@ def vista_final(estado: dict[str, Any], rol: str | None = None) -> None:
     if not inf:
         st.info("La partida ha terminado.")
         return
+    if any("spill_ingreso" not in v for v in inf["roles"].values()) and estado.get("historial"):
+        inf = resumen_final(RED, estado["historial"], estado["total_turnos"])  # copia anterior a spill/spoilage: se recalcula
     st.header("Resultados finales")
     tablas_resultados(inf)
     st.markdown("#### Informes")

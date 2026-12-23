@@ -122,6 +122,18 @@ def informe_alianza(red: Any, inf: dict[str, Any], aid: str) -> str:
     peor = max(roles, key=lambda r: inf["roles"][r]["desplazamiento"])
     l.append("")
     l.append(f"Mayor fuga por desplazamiento: {red.nombre_od(_split(peor)[1])} ({_eur(inf['roles'][peor]['rev_desplazado'])}).")
+    if all("spill_ingreso" in inf["roles"][r] for r in roles):
+        l += ["", "## Spill y spoilage de la alianza",
+              "Spill = demanda que quisisteis vender y no pudisteis (AU o plazas agotadas, o vuelo lleno). Spoilage = asientos que despegan vacíos."]
+        for r in sorted(roles, key=lambda r: red.ods.index(_split(r)[1])):
+            v = inf["roles"][r]
+            sp = spoilage_rol(red, inf, r)
+            l.append(f"- {red.nombre_od(_split(r)[1])}: spill {num(v['spill_llenos_pax'] + v['spill_au_pax'])} pax ({_eur(v['spill_ingreso'])}) · "
+                     f"spoilage {num(sp['vacios'])} asientos ({_pct(sp['pct'])}; {_eur(sp['valor'])})")
+        mayor_spill = max(roles, key=lambda r: inf["roles"][r]["spill_ingreso"])
+        l.append("")
+        l.append(f"Mayor spill: {red.nombre_od(_split(mayor_spill)[1])} ({_eur(inf['roles'][mayor_spill]['spill_ingreso'])}). "
+                 "Los asientos vacíos de un tramo los comparten los analistas que lo usan, así que su spoilage se repite en varias líneas.")
     return "\n".join(l)
 
 
@@ -144,6 +156,16 @@ def informe_gm(red: Any, inf: dict[str, Any]) -> str:
         l += ["", f"## Desplazamiento en la OD conectante {red.nombre_od(oid)}"]
         for r, v in sorted(((r, v) for r, v in inf["roles"].items() if v["od"] == oid), key=lambda kv: -kv[1]["rev_desplazado"]):
             l.append(f"- {_etq(red, r)}: {_eur(v['rev_desplazado'])} ({_pct(v['desplazamiento'])})")
+    if all("spill_ingreso" in v for v in inf["roles"].values()):
+        l += ["", "## Spill y spoilage por alianza"]
+        for aid, al in inf["alianzas"].items():
+            rs = [r for r, v in inf["roles"].items() if v["alianza"] == aid]
+            spill = sum(inf["roles"][r]["spill_ingreso"] for r in rs)
+            rutas = [(a, rid, x) for a, rr in inf["aerolineas"].items() for rid, x in rr.items() if x["alianza"] == aid]
+            cap = sum(red.red.ruta(rid).plazas * red.red.ruta(rid).n_vuelos for _, rid, _ in rutas)
+            vacios = sum(red.red.ruta(rid).plazas * red.red.ruta(rid).n_vuelos - x["pax"] for _, rid, x in rutas)
+            valor = sum((red.red.ruta(rid).plazas * red.red.ruta(rid).n_vuelos - x["pax"]) * (x["ingresos"] / x["pax"] if x["pax"] else 0) for _, rid, x in rutas)
+            l.append(f"- {al['nombre']}: spill {_eur(spill)} · spoilage {num(vacios)} asientos ({_pct(vacios / cap if cap else 0)}; {_eur(valor)})")
     l += [""]
     l += ["", "## Para el debrief",
           "- ¿Quién protegió plazas del tramo largo para el conectante y quién las vendió baratas en el corto?",
