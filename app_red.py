@@ -309,7 +309,7 @@ def vista_analista(estado: dict[str, Any], rol: str) -> None:
         grafica_precios(estado, od)
         if estado["opciones"].get("ver_alianza"):
             st.divider()
-            st.markdown("**Datos de tus compañeros de alianza**")
+            st.markdown("**% Ocupación Alianza**")
             for od2 in RED.cortos + RED.largos:
                 if od2 != od:
                     comp2 = RED.comp_de(aid, od2)
