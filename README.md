@@ -148,4 +148,4 @@ Segunda aplicación, independiente del juego de una sola ruta: `streamlit run ap
 - PIN por variable: `REVMAN_PIN_<alianza>_<od sin guión>`, por ejemplo `REVMAN_PIN_A2_PARBOG`.
 - El GM puede cambiar en la UI la demanda de cada mercado (10 %–300 %, 100 % = normal) para introducir crisis o crecimientos; se aplica desde el siguiente turno ejecutado y se guarda en la copia de seguridad (`escala_demanda`, `eventos_demanda`).
 - Formato numérico español en toda la interfaz y los informes (punto de miles, coma decimal; `engine/formato.py`). Las matrices editables aceptan `1.242`, `1242` y `1,5`.
-- T-1 del analista: una tabla de precios por cada competidor (con «completo» si su vuelo se llenó), en el mismo orden que la decisión (precio, luego AU/pick-up). De los compañeros de alianza solo se ve la ocupación acumulada.
+- T-1 del analista: una tabla de precios por cada competidor (con «completo» si su vuelo se llenó), en el mismo orden que la decisión (precio, luego AU/pick-up). De la alianza (opción del GM) solo se ve la ocupación acumulada de los vuelos punto a punto, sin los conectantes.

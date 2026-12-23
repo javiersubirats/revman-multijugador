@@ -123,3 +123,6 @@ def test_t1_detalle_de_competidores_y_alianza_solo_ocupacion(tmp_path, monkeypat
     capt = [c.value for c in at.caption]
     assert any(c.startswith("Precio de ") for c in capt)
     assert sum(c.startswith("Pick-up") for c in capt) == 1
+    nombres_od = [c.value for c in at.markdown if c.value.startswith("**") and c.value.endswith("**")]
+    assert "**PAR-MAD**" in nombres_od or "**ROM-MAD**" in nombres_od
+    assert not any("vía MAD" in n for n in nombres_od)

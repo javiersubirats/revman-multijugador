@@ -243,17 +243,13 @@ def panel_t1(estado: dict[str, Any], od: str, comp: str, titulo: str | None = No
 
 
 def panel_ocupacion(estado: dict[str, Any], od: str, comp: str, titulo: str) -> None:
-    """Compañeros de alianza: solo el factor de ocupación acumulada de su(s) tramo(s)."""
+    """Compañeros de alianza: solo el factor de ocupación acumulada de sus vuelos punto a punto."""
     st.markdown(f"**{titulo}**")
     if not estado["historial"]:
         st.caption("Aún no hay datos del turno anterior.")
         return
-    tablas = {"Ocupación acumulada del tramo (%)": tabla_ocupacion(estado, od, comp)}
-    if RED.es_conectante(od):
-        tablas["Ocupación acumulada del tramo largo (%)"] = tabla_ocupacion_largo(estado, od, comp)
-    for nombre, df in tablas.items():
-        st.caption(nombre)
-        st.dataframe(df.map(lambda x: "—" if pd.isna(x) else _num(x)), width="stretch")
+    st.caption("Ocupación acumulada (%)")
+    st.dataframe(tabla_ocupacion(estado, od, comp).map(lambda x: "—" if pd.isna(x) else _num(x)), width="stretch")
 
 
 def grafica_precios(estado: dict[str, Any], od: str) -> None:
@@ -314,7 +310,7 @@ def vista_analista(estado: dict[str, Any], rol: str) -> None:
         if estado["opciones"].get("ver_alianza"):
             st.divider()
             st.markdown("**Datos de tus compañeros de alianza**")
-            for od2 in RED.ods:
+            for od2 in RED.cortos + RED.largos:
                 if od2 != od:
                     comp2 = RED.comp_de(aid, od2)
                     panel_ocupacion(estado, od2, comp2, RED.nombre_od(od2))
@@ -524,7 +520,7 @@ def vista_gm(estado: dict[str, Any]) -> None:
         filas = [{"Analista": etiqueta_rol(r), "Estado": "✅ enviada" if r in estado["jugadas"] else "⏳ pendiente"} for r in RED.roles()]
         st.dataframe(pd.DataFrame(filas), width="stretch", hide_index=True)
     with st.expander("Opciones de la partida", expanded=False):
-        ver = st.toggle("Los analistas ven los datos T-1 de sus compañeros de alianza", value=estado["opciones"].get("ver_alianza", False))
+        ver = st.toggle("Los analistas ven la ocupación acumulada de los vuelos punto a punto de su alianza", value=estado["opciones"].get("ver_alianza", False))
         if ver != estado["opciones"].get("ver_alianza", False):
             estado["opciones"]["ver_alianza"] = ver
             guardar(estado)

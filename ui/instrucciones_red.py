@@ -50,7 +50,7 @@ La partida dura **{total_turnos} turnos**. Cada turno cada analista envía preci
 ## Antes de empezar
 1. Entra con el rol *Game Master* y el PIN (variable `REVMAN_GM_PIN` o el generado).
 2. Reparte los PIN de cada analista (expander «Claves de acceso»).
-3. Decide si los analistas pueden ver los datos de sus compañeros de alianza (expander «Opciones»).
+3. Decide si los analistas pueden ver la ocupación acumulada de los vuelos punto a punto de su alianza (expander «Opciones»).
 
 ## Cada turno
 1. Mira el cronómetro y la tabla de jugadas recibidas.
