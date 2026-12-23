@@ -126,3 +126,25 @@ def test_t1_detalle_de_competidores_y_alianza_solo_ocupacion(tmp_path, monkeypat
     nombres_od = [c.value for c in at.markdown if c.value.startswith("**") and c.value.endswith("**")]
     assert "**PAR-MAD**" in nombres_od or "**ROM-MAD**" in nombres_od
     assert not any("vía MAD" in n for n in nombres_od)
+
+
+def test_resultados_finales_con_y_sin_spill(tmp_path, monkeypatch):
+    monkeypatch.setenv("REVMAN_RED_DIR", str(tmp_path))
+    import app_red
+    importlib.reload(app_red)
+    est = app_red.cargar()
+    est["total_turnos"] = 2
+    for _ in range(2):
+        app_red.ejecutar_turno(est, True)
+    assert est["fase"] == "final"
+    rol = "A2:PAR-EZE"
+    at = _entrar(app_red.etiqueta_rol(rol), est["pins"][rol])
+    assert not at.exception
+    assert any("Spill y spoilage" in m.value for m in at.markdown) and any("Spoilage:" in i.value for i in at.info)
+    for v in est["informe"]["roles"].values():
+        for k in ("spill_llenos_pax", "spill_au_pax", "spill_ingreso"):
+            v.pop(k)
+    app_red.guardar(est)
+    at = _entrar(app_red.etiqueta_rol(rol), est["pins"][rol])
+    assert not at.exception
+    assert not any("Spill y spoilage" in m.value for m in at.markdown)

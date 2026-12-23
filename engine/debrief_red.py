@@ -52,13 +52,19 @@ def spoilage_rol(red: Any, inf: dict[str, Any], rol: str) -> dict[str, float]:
 
 def _spill_spoilage(red: Any, inf: dict[str, Any], rol: str) -> list[str]:
     v = inf["roles"][rol]
+    if "spill_ingreso" not in v:  # copia de seguridad anterior a esta sección
+        return []
     sp = spoilage_rol(red, inf, rol)
     pax_spill = v["spill_llenos_pax"] + v["spill_au_pax"]
     l = ["", "## Spill y spoilage",
          f"- **Spill** (demanda que quisiste vender y no pudiste): {num(pax_spill)} pasajeros, unos {_eur(v['spill_ingreso'])} a tu precio "
          f"({num(v['spill_llenos_pax'])} por vuelo lleno y {num(v['spill_au_pax'])} por AU o plazas agotadas al pedir)."]
-    if pax_spill > 0.1 * max(v["pax"], 1):
-        l.append("  Lectura: hubo bastante demanda sin servir. Un precio algo más alto en las celdas calientes, o más AU antes, habría ayudado a vender mejor esas plazas.")
+    alto_spill = pax_spill > 0.1 * max(v["pax"], 1)
+    if alto_spill and v["spill_au_pax"] >= v["spill_llenos_pax"]:
+        l.append("  Lectura: la mayor parte salió por AU o plazas agotadas al pedir: tus AU fueron más restrictivos que la demanda. "
+                 "Ábrelos antes en las celdas calientes.")
+    elif alto_spill:
+        l.append("  Lectura: la mayor parte salió porque el vuelo se llenó. Un precio algo más alto en las celdas calientes habría vendido mejor esas plazas.")
     else:
         l.append("  Lectura: el spill fue pequeño; apenas dejaste demanda fuera.")
     l.append(f"- **Spoilage** (asientos que despegan vacíos): {num(sp['vacios'])} asientos ({_pct(sp['pct'])} de la capacidad de los vuelos que usa tu OD), "
@@ -67,6 +73,8 @@ def _spill_spoilage(red: Any, inf: dict[str, Any], rol: str) -> list[str]:
         l.append("  Lectura: muchas plazas sin vender. Probablemente el precio fue demasiado alto o los AU demasiado restrictivos en las celdas flojas.")
     else:
         l.append("  Lectura: spoilage contenido; la ocupación fue buena.")
+    if alto_spill and sp["pct"] > 0.2:
+        l.append("  Tienes a la vez spill y spoilage: el problema es el reparto entre celdas. Sube precio o abre AU donde se llena y baja precio donde se queda vacío.")
     l.append("  Equilibrio: bajar el precio o abrir AU reduce el spoilage pero aumenta el riesgo de spill; subir precio o proteger plazas hace lo contrario.")
     return l
 
@@ -81,14 +89,14 @@ def informe_analista(red: Any, inf: dict[str, Any], rol: str) -> str:
     l = [f"# Informe de {_etq(red, rol)}", "",
          f"Tu alianza **{al['nombre']}** ha terminado en el puesto **{pos}** de 4 con un resultado de {_eur(al['resultado'])} "
          f"({_eur(al['ingresos'])} de ingresos y {_eur(al['costes'])} de costes).", "",
-         f"## Tu OD ({red.nombre_od(od)})",
+         f"## Tu OD: {red.nombre_od(od)}",
          f"- Ingresos: {_eur(v['ingresos'])} con {num(v['pax'])} pasajeros (yield {_eur(v['yield'])}; media de los analistas de esta OD: {_eur(media)}).",
          f"- Ingreso desplazado: {_eur(v['rev_desplazado'])} ({_pct(v['desplazamiento'])} del ingreso potencial)."]
     if v["desplazamiento"] > 0.05:
         l.append("- Lectura: dejaste pasar demanda a tu precio porque el vuelo se llenó con pasajeros más baratos. "
                  "Con precios algo más altos al final de la venta habrías protegido plazas para esa demanda.")
     elif v["desplazamiento"] < 0.01:
-        l.append("- Lectura: apenas rechazaste demanda; si el vuelo no se llenó, quizá había margen para subir precio.")
+        l.append("- Lectura: no hubo desplazamiento; ningún vuelo se llenó con pasajeros más baratos que demanda que tuvieras que rechazar.")
     else:
         l.append("- Lectura: desplazamiento moderado; el equilibrio entre llenar y proteger plazas fue razonable.")
     l += _spill_spoilage(red, inf, rol)

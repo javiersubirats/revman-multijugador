@@ -449,11 +449,13 @@ def vista_final(estado: dict[str, Any], rol: str | None = None) -> None:
         st.download_button("Descargar todos los informes (.md)", todos, "informes_revman_red.md", "text/markdown", key="dl_inf_gm")
     if rol:
         v = inf["roles"][rol]
-        sp = spoilage_rol(RED, inf, rol)
-        st.info(f"Tu OD: {_eur(v['ingresos'])} de ingresos, {_num(v['pax'])} pasajeros, yield {_eur(v['yield'])}. "
-                f"Dejaste de ingresar {_eur(v['rev_desplazado'])} ({_pct(v['desplazamiento'])}) por desplazamiento. "
-                f"Spill: {_num(v['spill_llenos_pax'] + v['spill_au_pax'])} pasajeros sin atender ({_eur(v['spill_ingreso'])}). "
-                f"Spoilage: {_num(sp['vacios'])} asientos vacíos ({_pct(sp['pct'])} de la capacidad, {_eur(sp['valor'])}).")
+        texto = (f"Tu OD: {_eur(v['ingresos'])} de ingresos, {_num(v['pax'])} pasajeros, yield {_eur(v['yield'])}. "
+                 f"Dejaste de ingresar {_eur(v['rev_desplazado'])} ({_pct(v['desplazamiento'])}) por desplazamiento.")
+        if "spill_ingreso" in v:  # las copias de seguridad antiguas no lo traen
+            sp = spoilage_rol(RED, inf, rol)
+            texto += (f" Spill: {_num(v['spill_llenos_pax'] + v['spill_au_pax'])} pasajeros sin atender ({_eur(v['spill_ingreso'])}). "
+                      f"Spoilage: {_num(sp['vacios'])} asientos vacíos ({_pct(sp['pct'])} de la capacidad, {_eur(sp['valor'])}).")
+        st.info(texto)
 
 
 # ----------------------------------------------------------------------------- vista del Game Master
