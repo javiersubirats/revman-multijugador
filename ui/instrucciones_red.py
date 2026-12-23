@@ -59,7 +59,7 @@ La partida dura **{total_turnos} turnos**. Cada turno cada analista envía preci
 4. Para simular una **crisis o un crecimiento**, abre «Demanda por mercado (crisis / crecimiento)» y cambia el % de cada mercado (100 % = normal; 70 % = crisis; 120 % = crecimiento) o aplica el mismo % a todos. Se aplica desde el turno que vas a ejecutar y queda registrado.
 
 ## Qué ve cada uno
-- Los analistas ven su T-1: pick-up, ocupación, precio medio de la competencia, ingreso desplazado. No ven la clasificación.
+- Los analistas ven su T-1: su precio, pick-up, ocupación acumulada y el precio de cada competidor. El ingreso desplazado solo aparece en el resumen final. No ven la clasificación.
 - Tú ves además la clasificación provisional con costes estimados.
 
 {reglas_md(red)}

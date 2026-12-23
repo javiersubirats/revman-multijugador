@@ -222,21 +222,20 @@ def panel_t1(estado: dict[str, Any], od: str, comp: str, titulo: str | None = No
     u = _ultimo(estado, od, comp)
     rev = sum(v["rev"] for v in u.values())
     pax = sum(v["pickup"] for v in u.values())
-    desp = sum(v["rev_desplazado"] for v in u.values())
     rev_ac = sum(v["rev"] for reg in estado["historial"] for v in reg["od"][od][comp].values())
     pax_ac = sum(v["pickup"] for reg in estado["historial"] for v in reg["od"][od][comp].values())
-    (c1, c2), (c3, c4) = st.columns(2), st.columns(2)
+    (c1, c2), (c3, _) = st.columns(2), st.columns(2)
     c1.metric("Ingresos T-1", _corto(rev))
     c2.metric("Pasajeros T-1", _num(pax))
-    c3.metric("Desplazado T-1", _corto(desp), help="Ingresos que habrías cobrado si el tramo no se hubiera llenado.")
-    c4.metric("Ingresos acumulados", _corto(rev_ac), help=f"Ingresos acumulados de este mercado ({_num(pax_ac)} pasajeros). Los costes se cargan al cierre.")
-    # mismo orden que la decisión: precio (con el de la competencia) y AU (con el pick-up)
-    fm = {f"Precio de {n} (€)": df for n, df in tablas_precio_competencia(estado, od, comp).items()}
-    fm |= {"Pick-up (pasajeros captados)": tabla_ultimo(estado, od, comp, "pickup"),
-           "Ocupación acumulada del tramo (%)": tabla_ocupacion(estado, od, comp)}
+    c3.metric("Ingresos acumulados", _corto(rev_ac), help=f"Ingresos acumulados de este mercado ({_num(pax_ac)} pasajeros). Los costes se cargan al cierre.")
+    # orden: mi precio T-1, pick-up, ocupación acumulada y precios de la competencia
+    mi_precio = _df(od, {k: (v["precio"] if v["precio"] > 0 else None) for k, v in u.items()})
+    fm = {"Mi precio T-1 (€)": mi_precio,
+          "Pick-up (pasajeros captados)": tabla_ultimo(estado, od, comp, "pickup"),
+          "Ocupación acumulada del tramo (%)": tabla_ocupacion(estado, od, comp)}
     if RED.es_conectante(od):
         fm["Ocupación acumulada del tramo largo (%)"] = tabla_ocupacion_largo(estado, od, comp)
-    fm["Ingreso desplazado (€)"] = tabla_ultimo(estado, od, comp, "rev_desplazado")
+    fm |= {f"Precio de {n} (€)": df for n, df in tablas_precio_competencia(estado, od, comp).items()}
     for nombre, df in fm.items():
         st.caption(nombre)
         st.dataframe(df.map(lambda x: "—" if pd.isna(x) else (x if isinstance(x, str) else _num(x))), width="stretch")
