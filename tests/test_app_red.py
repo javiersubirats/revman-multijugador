@@ -103,3 +103,23 @@ def test_gm_ajusta_demanda_por_mercado(tmp_path, monkeypatch):
     gm = _entrar("Game Master", est["pins"]["GM"])
     assert not gm.exception
     assert any("Demanda por mercado" in e.label for e in gm.expander)
+
+
+def test_t1_detalle_de_competidores_y_alianza_solo_ocupacion(tmp_path, monkeypatch):
+    monkeypatch.setenv("REVMAN_RED_DIR", str(tmp_path))
+    import app_red
+    importlib.reload(app_red)
+    est = app_red.cargar()
+    app_red.ejecutar_turno(est, True)
+    est["opciones"]["ver_alianza"] = True
+    app_red.guardar(est)
+    det = app_red.tablas_precio_competencia(est, "PAR-MAD", "UX")
+    assert set(det) == {"FR", "U2", "VY"}
+    det = app_red.tablas_precio_competencia(est, "PAR-EZE", "A1")
+    assert len(det) == 3 and "UX-UX" not in det
+    rol = "A1:PAR-EZE"
+    at = _entrar(app_red.etiqueta_rol(rol), est["pins"][rol])
+    assert not at.exception
+    capt = [c.value for c in at.caption]
+    assert any(c.startswith("Precio de ") for c in capt)
+    assert sum(c.startswith("Pick-up") for c in capt) == 1

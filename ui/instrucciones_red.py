@@ -3,6 +3,8 @@
 """Guías de RevMan Red (Game Master y analistas)."""
 from __future__ import annotations
 
+from engine.formato import num
+
 def reglas_md(red=None) -> str:
     """Reglas de la red; con ``red`` se describen sus rutas, alianzas y conectantes reales."""
     if red is None:
@@ -13,7 +15,7 @@ def reglas_md(red=None) -> str:
     else:
         def desc(rid):
             r = red.red.ruta(rid)
-            return (f"{rid} ({r.distancia_km:.0f} km, {r.plazas} plazas, {r.n_vuelos} vuelos/semana por aerolínea: "
+            return (f"{rid} ({num(r.distancia_km)} km, {r.plazas} plazas, {r.n_vuelos} vuelos/semana por aerolínea: "
                     f"{', '.join(red.red.aerolineas_de_ruta(rid))})")
 
         rutas = "- **Rutas cortas:** " + "; ".join(desc(r) for r in red.cortos) + ".\n- **Rutas de largo radio:** " + "; ".join(desc(r) for r in red.largos) + "."

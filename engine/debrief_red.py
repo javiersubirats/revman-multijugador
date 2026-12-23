@@ -5,14 +5,16 @@ from __future__ import annotations
 
 from typing import Any
 
+from engine.formato import eur, num, pct
+
 
 
 def _eur(x: float) -> str:
-    return f"{x:,.0f} €".replace(",", ".")
+    return eur(x)
 
 
 def _pct(x: float) -> str:
-    return f"{100 * x:.1f} %".replace(".", ",")
+    return pct(x)
 
 
 def _split(rol: str) -> tuple[str, str]:
@@ -41,7 +43,7 @@ def informe_analista(red: Any, inf: dict[str, Any], rol: str) -> str:
          f"Tu alianza **{al['nombre']}** ha terminado en el puesto **{pos}** de 4 con un resultado de {_eur(al['resultado'])} "
          f"({_eur(al['ingresos'])} de ingresos y {_eur(al['costes'])} de costes).", "",
          f"## Tu OD ({red.nombre_od(od)})",
-         f"- Ingresos: {_eur(v['ingresos'])} con {v['pax']} pasajeros (yield {_eur(v['yield'])}; media de los analistas de esta OD: {_eur(media)}).",
+         f"- Ingresos: {_eur(v['ingresos'])} con {num(v['pax'])} pasajeros (yield {_eur(v['yield'])}; media de los analistas de esta OD: {_eur(media)}).",
          f"- Ingreso desplazado: {_eur(v['rev_desplazado'])} ({_pct(v['desplazamiento'])} del ingreso potencial)."]
     if v["desplazamiento"] > 0.05:
         l.append("- Lectura: dejaste pasar demanda a tu precio porque el vuelo se llenó con pasajeros más baratos. "
@@ -65,10 +67,10 @@ def informe_alianza(red: Any, inf: dict[str, Any], aid: str) -> str:
     roles = [r for r in inf["roles"] if _split(r)[0] == aid]
     l = [f"# Informe de la alianza {al['nombre']}", "",
          f"Resultado {_eur(al['resultado'])} = ingresos {_eur(al['ingresos'])} − costes {_eur(al['costes'])}.",
-         f"RASK {100 * al['rask']:.3f} cént. · CASK {100 * al['cask']:.3f} cént.".replace(".", ","), ""]
+         f"RASK {num(100 * al['rask'], 3)} cént. · CASK {num(100 * al['cask'], 3)} cént.", ""]
     for r in sorted(roles, key=lambda r: red.ods.index(_split(r)[1])):
         v = inf["roles"][r]
-        l.append(f"- {red.nombre_od(_split(r)[1])}: {_eur(v['ingresos'])} · {v['pax']} pax · yield {_eur(v['yield'])} · desplazado {_pct(v['desplazamiento'])}")
+        l.append(f"- {red.nombre_od(_split(r)[1])}: {_eur(v['ingresos'])} · {num(v['pax'])} pax · yield {_eur(v['yield'])} · desplazado {_pct(v['desplazamiento'])}")
     peor = max(roles, key=lambda r: inf["roles"][r]["desplazamiento"])
     l.append("")
     l.append(f"Mayor fuga por desplazamiento: {red.nombre_od(_split(peor)[1])} ({_eur(inf['roles'][peor]['rev_desplazado'])}).")
@@ -85,7 +87,7 @@ def informe_gm(red: Any, inf: dict[str, Any]) -> str:
     for rid in red.cortos + red.largos:
         l.append(f"- Mejor aerolínea {rid}: {p[f'mejor_aerolinea_{rid}']['aerolinea']} ({_eur(p[f'mejor_aerolinea_{rid}']['valor'])})")
     r = p["mejor_rask_relativo"]
-    l.append(f"- Mejor RASK relativo: {r['aerolinea']} en {r['ruta']} ({r['valor']:.2f}× la media)")
+    l.append(f"- Mejor RASK relativo: {r['aerolinea']} en {r['ruta']} ({num(r['valor'], 2)}× la media)")
     g = p["mejor_gestor_capacidad"]
     l.append(f"- Mejor gestor de capacidad: {_etq(red, g['rol'])} ({_pct(g['valor'])} desplazado; largos y conectantes; desempate por ingresos relativos)")
     c = p["mejor_od_conectante"]

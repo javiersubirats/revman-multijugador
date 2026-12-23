@@ -12,9 +12,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
+from engine.formato import leer as _leer, num as _num, pct as _pct
 from engine.red_juego import (
     RedJuego, ck, jugada_ia, resumen_final, simular_turno_red, sk,
 )
@@ -179,25 +181,36 @@ def tabla_ocupacion_largo(estado: dict[str, Any], od: str, comp: str) -> pd.Data
     return _df(od, vals)
 
 
-def tabla_precio_competencia(estado: dict[str, Any], od: str, comp: str) -> pd.DataFrame:
+def tablas_precio_competencia(estado: dict[str, Any], od: str, comp: str) -> dict[str, pd.DataFrame]:
+    """Precio de cada competidor en T-1 (una tabla por competidor). Si su vuelo se ha llenado, su casilla pasa a «completo»."""
     if not estado["historial"]:
-        return _df(od, {})
+        return {}
     u = estado["historial"][-1]["od"][od]
-    vals = {}
-    for h, d in RED.celdas(od):
-        # si el vuelo de un competidor se ha llenado, su casilla desaparece del T-1
-        otros = [u[c][ck(h, d)]["precio"] for c in u
-                 if c != comp and u[c][ck(h, d)]["precio"] > 0 and not RED.completo(od, c, h, d, estado["acum"])]
-        if otros:
-            vals[ck(h, d)] = round(sum(otros) / len(otros))
-        else:
-            hay_pub = any(u[c][ck(h, d)]["precio"] > 0 for c in u if c != comp)
-            vals[ck(h, d)] = "completo" if hay_pub else None
-    return _df(od, vals)
+    res = {}
+    for c in u:
+        if c == comp:
+            continue
+        vals = {}
+        for h, d in RED.celdas(od):
+            p = u[c][ck(h, d)]["precio"]
+            if p > 0:
+                vals[ck(h, d)] = "completo" if RED.completo(od, c, h, d, estado["acum"]) else p
+        nombre = RED.nombre_alianza(RED.alianza_de_comp(od, c)) if RED.es_conectante(od) else c
+        res[nombre] = _df(od, vals)
+    return res
+
+
+def _txt(df: pd.DataFrame) -> pd.DataFrame:
+    """Matriz editable como texto con formato español (1.242): las casillas sin vuelo quedan vacías."""
+    return df.map(lambda x: "" if pd.isna(x) else _num(x))
+
+
+def _cfg_txt(df: pd.DataFrame) -> dict:
+    return {c: st.column_config.TextColumn(width=58) for c in df.columns}
 
 
 def _corto(x: float) -> str:
-    return f"{x / 1000:.1f} k€".replace(".", ",") if abs(x) >= 1000 else f"{x:.0f} €"
+    return f"{_num(x / 1000, 1)} k€" if abs(x) >= 1000 else f"{_num(x)} €"
 
 
 def panel_t1(estado: dict[str, Any], od: str, comp: str, titulo: str | None = None) -> None:
@@ -212,20 +225,35 @@ def panel_t1(estado: dict[str, Any], od: str, comp: str, titulo: str | None = No
     desp = sum(v["rev_desplazado"] for v in u.values())
     rev_ac = sum(v["rev"] for reg in estado["historial"] for v in reg["od"][od][comp].values())
     pax_ac = sum(v["pickup"] for reg in estado["historial"] for v in reg["od"][od][comp].values())
-    c1, c2, c3, c4 = st.columns(4)
+    (c1, c2), (c3, c4) = st.columns(2), st.columns(2)
     c1.metric("Ingresos T-1", _corto(rev))
-    c2.metric("Pasajeros T-1", f"{pax}")
+    c2.metric("Pasajeros T-1", _num(pax))
     c3.metric("Desplazado T-1", _corto(desp), help="Ingresos que habrías cobrado si el tramo no se hubiera llenado.")
-    c4.metric("Ingresos acumulados", _corto(rev_ac), help=f"Ingresos acumulados de este mercado ({pax_ac} pasajeros). Los costes se cargan al cierre.")
-    fm = {"Pick-up (pasajeros captados)": tabla_ultimo(estado, od, comp, "pickup"),
-          "Ocupación acumulada del tramo (%)": tabla_ocupacion(estado, od, comp)}
+    c4.metric("Ingresos acumulados", _corto(rev_ac), help=f"Ingresos acumulados de este mercado ({_num(pax_ac)} pasajeros). Los costes se cargan al cierre.")
+    # mismo orden que la decisión: precio (con el de la competencia) y AU (con el pick-up)
+    fm = {f"Precio de {n} (€)": df for n, df in tablas_precio_competencia(estado, od, comp).items()}
+    fm |= {"Pick-up (pasajeros captados)": tabla_ultimo(estado, od, comp, "pickup"),
+           "Ocupación acumulada del tramo (%)": tabla_ocupacion(estado, od, comp)}
     if RED.es_conectante(od):
         fm["Ocupación acumulada del tramo largo (%)"] = tabla_ocupacion_largo(estado, od, comp)
-    fm["Precio medio de la competencia (€)"] = tabla_precio_competencia(estado, od, comp)
     fm["Ingreso desplazado (€)"] = tabla_ultimo(estado, od, comp, "rev_desplazado")
     for nombre, df in fm.items():
         st.caption(nombre)
-        st.dataframe(df.map(lambda x: "—" if pd.isna(x) else (x if isinstance(x, str) else f"{x:.0f}")), width="stretch")
+        st.dataframe(df.map(lambda x: "—" if pd.isna(x) else (x if isinstance(x, str) else _num(x))), width="stretch")
+
+
+def panel_ocupacion(estado: dict[str, Any], od: str, comp: str, titulo: str) -> None:
+    """Compañeros de alianza: solo el factor de ocupación acumulada de su(s) tramo(s)."""
+    st.markdown(f"**{titulo}**")
+    if not estado["historial"]:
+        st.caption("Aún no hay datos del turno anterior.")
+        return
+    tablas = {"Ocupación acumulada del tramo (%)": tabla_ocupacion(estado, od, comp)}
+    if RED.es_conectante(od):
+        tablas["Ocupación acumulada del tramo largo (%)"] = tabla_ocupacion_largo(estado, od, comp)
+    for nombre, df in tablas.items():
+        st.caption(nombre)
+        st.dataframe(df.map(lambda x: "—" if pd.isna(x) else _num(x)), width="stretch")
 
 
 def grafica_precios(estado: dict[str, Any], od: str) -> None:
@@ -239,7 +267,11 @@ def grafica_precios(estado: dict[str, Any], od: str) -> None:
             fila[RED.nombre_alianza(c) if RED.es_conectante(od) else c] = sum(ps) / len(ps) if ps else None
         filas.append(fila)
     st.caption("Evolución del precio medio de los competidores")
-    st.line_chart(pd.DataFrame(filas).set_index("Turno"))
+    largo = pd.DataFrame(filas).melt("Turno", var_name="Competidor", value_name="Precio (€)").dropna()
+    eje_y = alt.Axis(labelExpr="replace(format(datum.value, ','), ',', '.')", title="Precio (€)")
+    st.altair_chart(alt.Chart(largo).mark_line(point=True).encode(
+        x=alt.X("Turno:O", title="Turno", axis=alt.Axis(labelAngle=0)), y=alt.Y("Precio (€):Q", axis=eje_y, scale=alt.Scale(zero=False)),
+        color=alt.Color("Competidor:N", title=None, legend=alt.Legend(orient="bottom"))).properties(height=260), width="stretch")
 
 
 # ----------------------------------------------------------------------------- vista del analista
@@ -285,7 +317,7 @@ def vista_analista(estado: dict[str, Any], rol: str) -> None:
             for od2 in RED.ods:
                 if od2 != od:
                     comp2 = RED.comp_de(aid, od2)
-                    panel_t1(estado, od2, comp2, RED.nombre_od(od2))
+                    panel_ocupacion(estado, od2, comp2, RED.nombre_od(od2))
     with der:
         st.subheader("Tu decisión")
         enviada = rol in estado["jugadas"]
@@ -334,19 +366,19 @@ def vista_analista(estado: dict[str, Any], rol: str) -> None:
             if b3.button("Rellenar solo AU", key=f"fa_{rol}_{estado['turno']}", width="stretch"):
                 _rellenar(False, True)
             st.caption("Cada opción solo cambia lo que indica; después puedes ajustar casilla a casilla.")
-        st.caption("Precio (€) por vuelo")
-        ep = st.data_editor(dfp, key=f"p_{rol}_{estado['turno']}_{ver}", width="stretch", num_rows="fixed")
+        st.caption("Precio (€) por vuelo. Escribe el número con o sin punto de miles (1.242 o 1242) y coma decimal.")
+        ep = st.data_editor(_txt(dfp), key=f"p_{rol}_{estado['turno']}_{ver}", width="stretch", num_rows="fixed", column_config=_cfg_txt(dfp))
         st.caption(f"AU (asientos autorizados, máx. {RED.plazas(od)} y nunca más que las plazas libres del vuelo)")
         if completos:
             st.warning("Vuelos completos (no admiten AU): " + ", ".join(completos))
-        ea = st.data_editor(dfa, key=f"a_{rol}_{estado['turno']}_{ver}", width="stretch", num_rows="fixed")
+        ea = st.data_editor(_txt(dfa), key=f"a_{rol}_{estado['turno']}_{ver}", width="stretch", num_rows="fixed", column_config=_cfg_txt(dfa))
         asiento = st.number_input("Precio de asiento (ancillaries, €)", 0.0, 200.0, float(j["precio_asiento"]), 1.0,
                                   key=f"s_{rol}_{estado['turno']}")
         if st.button("Enviar jugada", type="primary", width="stretch", key=f"e_{rol}_{estado['turno']}"):
             nueva = {"precio_asiento": asiento, "celdas": {}}
             for h, d in celdas:
-                p, a = ep.loc[h, ep.columns[d]], ea.loc[h, ea.columns[d]]
-                nueva["celdas"][ck(h, d)] = {"precio": 0 if pd.isna(p) else p, "au": 0 if pd.isna(a) else a}
+                p, a = _leer(ep.loc[h, ep.columns[d]]), _leer(ea.loc[h, ea.columns[d]])
+                nueva["celdas"][ck(h, d)] = {"precio": 0 if p is None else p, "au": 0 if a is None else a}
             with FILE_LOCK:
                 est = cargar()
                 if est["turno"] == estado["turno"] and est["fase"] == "jugando":
@@ -357,25 +389,24 @@ def vista_analista(estado: dict[str, Any], rol: str) -> None:
 
 # ----------------------------------------------------------------------------- resultados
 def _eur(x: float) -> str:
-    return f"{x:,.0f} €".replace(",", ".")
+    return f"{_num(x)} €"
 
 
 def tablas_resultados(inf: dict[str, Any], final: bool = True) -> None:
     st.markdown("#### Resultado de las alianzas")
-    filas = [{"Alianza": v["nombre"], "Ingresos": v["ingresos"], "Costes": v["costes"], "Resultado": v["resultado"],
-              "RASK (cént./ASK)": round(100 * v["rask"], 3), "CASK (cént./ASK)": round(100 * v["cask"], 3)}
-             for v in inf["alianzas"].values()]
-    df = pd.DataFrame(filas).sort_values("Resultado", ascending=False)
-    st.dataframe(df, width="stretch", hide_index=True)
+    orden = sorted(inf["alianzas"].values(), key=lambda v: -v["resultado"])
+    filas = [{"Alianza": v["nombre"], "Ingresos": _eur(v["ingresos"]), "Costes": _eur(v["costes"]), "Resultado": _eur(v["resultado"]),
+              "RASK (cént./ASK)": _num(100 * v["rask"], 3), "CASK (cént./ASK)": _num(100 * v["cask"], 3)} for v in orden]
+    st.dataframe(pd.DataFrame(filas), width="stretch", hide_index=True)
     nombre_g = inf["alianzas"][inf["ganador"]]["nombre"]
     (st.success if final else st.info)(f"🏆 Alianza ganadora: **{nombre_g}**" if final else f"Líder provisional: **{nombre_g}**")
     st.markdown("#### Aerolíneas por ruta")
     filas = []
     for a, rutas in inf["aerolineas"].items():
         for rid, v in rutas.items():
-            filas.append({"Aerolínea": a, "Ruta": rid, "Ocupación %": round(100 * v["ocupacion"], 1), "Ingresos": v["ingresos"],
-                          "Costes": v["coste"], "Resultado": v["resultado"], "RASK": round(100 * v["rask"], 3),
-                          "CASK": round(100 * v["cask"], 3)})
+            filas.append({"Aerolínea": a, "Ruta": rid, "Ocupación %": _num(100 * v["ocupacion"], 1), "Ingresos": _eur(v["ingresos"]),
+                          "Costes": _eur(v["coste"]), "Resultado": _eur(v["resultado"]), "RASK": _num(100 * v["rask"], 3),
+                          "CASK": _num(100 * v["cask"], 3)})
     st.dataframe(pd.DataFrame(filas), width="stretch", hide_index=True)
     st.markdown("#### Premios intermedios")
     p = inf["premios"]
@@ -383,14 +414,14 @@ def tablas_resultados(inf: dict[str, Any], final: bool = True) -> None:
               for rid in RED.cortos + RED.largos]
     st.markdown("\n".join(lineas) + "\n" +
         f"- **Mejor RASK relativo:** {p['mejor_rask_relativo']['aerolinea']} en {p['mejor_rask_relativo']['ruta']} "
-        f"({p['mejor_rask_relativo']['valor']:.2f}× la media de su ruta)\n"
+        f"({_num(p['mejor_rask_relativo']['valor'], 2)}× la media de su ruta)\n"
         f"- **Mejor gestor de capacidad:** {etiqueta_rol(p['mejor_gestor_capacidad']['rol'])} "
-        f"({100 * p['mejor_gestor_capacidad']['valor']:.1f} % de ingresos desplazados)\n"
+        f"({_pct(p['mejor_gestor_capacidad']['valor'])} de ingresos desplazados)\n"
         f"- **Mejor OD conectante:** {etiqueta_rol(p['mejor_od_conectante']['rol'])} (yield {_eur(p['mejor_od_conectante']['valor'])} por pasajero)"
     )
     st.markdown("#### Coste de desplazamiento por analista")
-    filas = [{"Analista": etiqueta_rol(r), "Ingresos": v["ingresos"], "Pasajeros": v["pax"], "Yield": round(v["yield"]),
-              "Ingreso desplazado": v["rev_desplazado"], "% desplazado": round(100 * v["desplazamiento"], 1)}
+    filas = [{"Analista": etiqueta_rol(r), "Ingresos": _eur(v["ingresos"]), "Pasajeros": _num(v["pax"]), "Yield": _eur(v["yield"]),
+              "Ingreso desplazado": _eur(v["rev_desplazado"]), "% desplazado": _pct(v["desplazamiento"])}
              for r, v in inf["roles"].items()]
     st.dataframe(pd.DataFrame(filas), width="stretch", hide_index=True)
     st.caption("Ingreso desplazado = demanda aceptada que se rechazó porque el tramo se llenó con otros pasajeros, a tu precio.")
@@ -423,8 +454,8 @@ def vista_final(estado: dict[str, Any], rol: str | None = None) -> None:
         st.download_button("Descargar todos los informes (.md)", todos, "informes_revman_red.md", "text/markdown", key="dl_inf_gm")
     if rol:
         v = inf["roles"][rol]
-        st.info(f"Tu OD: {_eur(v['ingresos'])} de ingresos, {v['pax']} pasajeros, yield {_eur(v['yield'])}. "
-                f"Dejaste de ingresar {_eur(v['rev_desplazado'])} ({100 * v['desplazamiento']:.1f} %) por desplazamiento.")
+        st.info(f"Tu OD: {_eur(v['ingresos'])} de ingresos, {_num(v['pax'])} pasajeros, yield {_eur(v['yield'])}. "
+                f"Dejaste de ingresar {_eur(v['rev_desplazado'])} ({_pct(v['desplazamiento'])}) por desplazamiento.")
 
 
 # ----------------------------------------------------------------------------- vista del Game Master
