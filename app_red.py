@@ -443,7 +443,7 @@ def vista_final(estado: dict[str, Any], rol: str | None = None) -> None:
         st.download_button("Descargar mis informes (.md)", txt + "\n\n---\n\n" + txt_al, f"informe_{rol.replace(':', '_')}.md",
                            "text/markdown", key=f"dl_inf_{rol}")
     else:
-        gm = informe_gm(RED, inf)
+        gm = informe_gm(RED, inf, estado.get("historial"), estado.get("eventos_demanda"))
         with st.expander("Informe del Game Master", expanded=True):
             st.markdown(gm)
         todos = gm + "".join("\n\n---\n\n" + informe_alianza(RED, inf, a) for a in inf["alianzas"]) + \

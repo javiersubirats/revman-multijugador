@@ -97,3 +97,16 @@ def test_informe_analista_incluye_spill_y_spoilage():
         assert v["spill_llenos_pax"] >= 0 and v["spill_au_pax"] >= 0 and v["spill_ingreso"] >= v["rev_desplazado"] - 1e-6
         sp = spoilage_rol(red, inf, rol)
         assert 0 <= sp["pct"] <= 1 and sp["vacios"] >= 0
+
+
+def test_debrief_gm_completo():
+    from engine.debrief_red import informe_gm
+    red = RedJuego(__import__("pathlib").Path(__file__).resolve().parent.parent / "config" / "red_2x2.json")
+    hist, _ = simular_partida_red(red, 6, 5)
+    inf = resumen_final(red, hist, 6)
+    txt = informe_gm(red, inf, hist, [{"turno": 2, "od": "PAR-MAD", "factor": 0.7}])
+    for t in ("## Resumen", "## Rutas físicas", "## Mercados (OD)", "## Spill y spoilage por alianza", "## Dinámica de la venta",
+              "## Escenario de demanda", "## Lecturas para comentar", "## Para el debrief"):
+        assert t in txt
+    assert txt.count("| 1 |") >= 1 and not __import__("re").search(r"\b(nan|inf)\b", txt.lower())
+    assert "## Dinámica" not in informe_gm(red, inf)

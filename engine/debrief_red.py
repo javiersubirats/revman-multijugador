@@ -13,8 +13,8 @@ def _eur(x: float) -> str:
     return eur(x)
 
 
-def _pct(x: float) -> str:
-    return pct(x)
+def _pct(x: float, dec: int = 1) -> str:
+    return pct(x, dec)
 
 
 def _split(rol: str) -> tuple[str, str]:
@@ -137,38 +137,144 @@ def informe_alianza(red: Any, inf: dict[str, Any], aid: str) -> str:
     return "\n".join(l)
 
 
-def informe_gm(red: Any, inf: dict[str, Any]) -> str:
-    l = ["# Informe del Game Master · RevMan Red", "", "## Clasificación"]
-    for i, k in _ranking(inf):
-        al = inf["alianzas"][k]
-        l.append(f"{i}. {al['nombre']}: {_eur(al['resultado'])} (ingresos {_eur(al['ingresos'])}, costes {_eur(al['costes'])})")
+def _tabla(cab: list[str], filas: list[list[str]]) -> list[str]:
+    return ["| " + " | ".join(cab) + " |", "|" + "|".join("---" for _ in cab) + "|"] + ["| " + " | ".join(f) + " |" for f in filas]
+
+
+def _por_turno(historial: list[dict]) -> list[dict]:
+    """Pasajeros, ingresos y precio por pasajero de toda la red en cada turno."""
+    res = []
+    for reg in historial:
+        pax = rev = rev_pax = rech = 0.0
+        for od in reg["od"].values():
+            for celdas in od.values():
+                for v in celdas.values():
+                    pax += v["pickup"]
+                    rev += v["rev"]
+                    rev_pax += v["pickup"] * v["precio"]
+                    rech += v["rechazados"] + v["perd_cap"]
+        res.append({"turno": reg["turno"], "pax": pax, "rev": rev, "precio": rev_pax / pax if pax else 0.0, "spill": rech})
+    return res
+
+
+def informe_gm(red: Any, inf: dict[str, Any], historial: list[dict] | None = None, eventos: list[dict] | None = None) -> str:
+    rank = _ranking(inf)
+    al = inf["alianzas"]
+    l = ["# Informe del Game Master · RevMan Red", "", "## Resumen"]
+    g, s2 = al[rank[0][1]], al[rank[1][1]]
+    l.append(f"- **Ganadora:** {g['nombre']} con {_eur(g['resultado'])}, a {_eur(g['resultado'] - s2['resultado'])} de {s2['nombre']}.")
+    ing_tot = sum(a["ingresos"] for a in al.values())
+    cos_tot = sum(a["costes"] for a in al.values())
+    pax_tot = sum(x["pax"] for rs in inf["aerolineas"].values() for x in rs.values())
+    cap_tot = sum(red.red.ruta(rid).plazas * red.red.ruta(rid).n_vuelos for rs in inf["aerolineas"].values() for rid in rs)
+    l.append(f"- **Red:** {_eur(ing_tot)} de ingresos y {_eur(cos_tot)} de costes entre las {len(al)} alianzas; "
+             f"ocupación media de los vuelos {_pct(pax_tot / cap_tot if cap_tot else 0)}.")
+    por_ing = sorted(al, key=lambda k: -al[k]["ingresos"])
+    if por_ing != [k for _, k in rank]:
+        l.append("- **Ingresos y resultado no coinciden:** por ingresos el orden es "
+                 + " > ".join(al[k]["nombre"] for k in por_ing) + ". Los costes (CASK) cambian la clasificación: "
+                 "gana quien convierte mejor los ingresos en resultado, no quien factura más.")
+    else:
+        l.append("- El orden por ingresos coincide con el orden por resultado.")
+    l += ["", "## Clasificación"]
+    for i, k in rank:
+        a = al[k]
+        l.append(f"{i}. {a['nombre']}: {_eur(a['resultado'])} (ingresos {_eur(a['ingresos'])}, costes {_eur(a['costes'])}; "
+                 f"RASK {num(100 * a['rask'], 3)} · CASK {num(100 * a['cask'], 3)} cént.)")
+
+    l += ["", "## Rutas físicas (por aerolínea)"]
+    for rid in red.cortos + red.largos:
+        ruta = red.red.ruta(rid)
+        filas = [[a, rs[rid]["alianza"], _pct(rs[rid]["ocupacion"]), _eur(rs[rid]["ingresos"]), _eur(rs[rid]["coste"]), _eur(rs[rid]["resultado"]),
+                  num(100 * rs[rid]["rask"], 3), num(100 * rs[rid]["cask"], 3)]
+                 for a, rs in sorted(inf["aerolineas"].items(), key=lambda kv: -kv[1].get(rid, {"resultado": -1e18})["resultado"]) if rid in rs]
+        l += ["", f"**{rid}** ({num(ruta.distancia_km)} km, {num(ruta.plazas)} plazas)", ""]
+        l += _tabla(["Aerolínea", "Alianza", "Ocupación", "Ingresos", "Costes", "Resultado", "RASK", "CASK"], filas)
+
+    l += ["", "## Mercados (OD)"]
+    filas = []
+    for od in red.ods:
+        rs = [v for v in inf["roles"].values() if v["od"] == od]
+        pax = sum(v["pax"] for v in rs)
+        ing = sum(v["ingresos"] for v in rs)
+        mejor = max(rs, key=lambda v: v["yield"])
+        peor = min(rs, key=lambda v: v["yield"])
+        filas.append([red.nombre_od(od), num(pax), _eur(ing), _eur(ing / pax if pax else 0),
+                      f"{red.nombre_alianza(mejor['alianza'])} {_eur(mejor['yield'])}", f"{red.nombre_alianza(peor['alianza'])} {_eur(peor['yield'])}"])
+    l += [""] + _tabla(["OD", "Pasajeros", "Ingresos", "Yield medio", "Mayor yield", "Menor yield"], filas)
+
     l += ["", "## Premios intermedios"]
     p = inf["premios"]
     for rid in red.cortos + red.largos:
         l.append(f"- Mejor aerolínea {rid}: {p[f'mejor_aerolinea_{rid}']['aerolinea']} ({_eur(p[f'mejor_aerolinea_{rid}']['valor'])})")
     r = p["mejor_rask_relativo"]
     l.append(f"- Mejor RASK relativo: {r['aerolinea']} en {r['ruta']} ({num(r['valor'], 2)}× la media)")
-    g = p["mejor_gestor_capacidad"]
-    l.append(f"- Mejor gestor de capacidad: {_etq(red, g['rol'])} ({_pct(g['valor'])} desplazado; largos y conectantes; desempate por ingresos relativos)")
+    gc = p["mejor_gestor_capacidad"]
+    l.append(f"- Mejor gestor de capacidad: {_etq(red, gc['rol'])} ({_pct(gc['valor'])} desplazado; largos y conectantes; desempate por ingresos relativos)")
     c = p["mejor_od_conectante"]
     l.append(f"- Mejor OD conectante: {_etq(red, c['rol'])} (yield {_eur(c['valor'])})")
+
     for oid in red.conectores:
         l += ["", f"## Desplazamiento en la OD conectante {red.nombre_od(oid)}"]
         for r, v in sorted(((r, v) for r, v in inf["roles"].items() if v["od"] == oid), key=lambda kv: -kv[1]["rev_desplazado"]):
             l.append(f"- {_etq(red, r)}: {_eur(v['rev_desplazado'])} ({_pct(v['desplazamiento'])})")
+
     if all("spill_ingreso" in v for v in inf["roles"].values()):
-        l += ["", "## Spill y spoilage por alianza"]
-        for aid, al in inf["alianzas"].items():
+        l += ["", "## Spill y spoilage por alianza",
+              "Spill = demanda que no se pudo atender (AU, plazas agotadas o vuelo lleno). Spoilage = asientos que despegan vacíos, al yield medio de su ruta."]
+        filas = []
+        for aid, a in al.items():
             rs = [r for r, v in inf["roles"].items() if v["alianza"] == aid]
             spill = sum(inf["roles"][r]["spill_ingreso"] for r in rs)
-            rutas = [(a, rid, x) for a, rr in inf["aerolineas"].items() for rid, x in rr.items() if x["alianza"] == aid]
-            cap = sum(red.red.ruta(rid).plazas * red.red.ruta(rid).n_vuelos for _, rid, _ in rutas)
-            vacios = sum(red.red.ruta(rid).plazas * red.red.ruta(rid).n_vuelos - x["pax"] for _, rid, x in rutas)
-            valor = sum((red.red.ruta(rid).plazas * red.red.ruta(rid).n_vuelos - x["pax"]) * (x["ingresos"] / x["pax"] if x["pax"] else 0) for _, rid, x in rutas)
-            l.append(f"- {al['nombre']}: spill {_eur(spill)} · spoilage {num(vacios)} asientos ({_pct(vacios / cap if cap else 0)}; {_eur(valor)})")
-    l += [""]
+            rutas = [(rid, x) for rr in inf["aerolineas"].values() for rid, x in rr.items() if x["alianza"] == aid]
+            cap = sum(red.red.ruta(rid).plazas * red.red.ruta(rid).n_vuelos for rid, _ in rutas)
+            vacios = sum(red.red.ruta(rid).plazas * red.red.ruta(rid).n_vuelos - x["pax"] for rid, x in rutas)
+            valor = sum((red.red.ruta(rid).plazas * red.red.ruta(rid).n_vuelos - x["pax"]) * (x["ingresos"] / x["pax"] if x["pax"] else 0) for rid, x in rutas)
+            filas.append([a["nombre"], _eur(spill), num(vacios), _pct(vacios / cap if cap else 0), _eur(valor)])
+        l += [""] + _tabla(["Alianza", "Spill (ingreso)", "Asientos vacíos", "% capacidad", "Valor spoilage"], filas)
+
+    if historial:
+        pt = _por_turno(historial)
+        l += ["", "## Dinámica de la venta (toda la red)", ""]
+        l += _tabla(["Turno", "Pasajeros", "Ingresos", "Precio medio por pasajero", "Demanda sin atender (pax)"],
+                    [[str(t["turno"]), num(t["pax"]), _eur(t["rev"]), _eur(t["precio"]), num(t["spill"])] for t in pt])
+        pico = max(pt, key=lambda t: t["pax"])
+        mitad = len(pt) // 2
+        tot = sum(t["pax"] for t in pt) or 1
+        l.append("")
+        l.append(f"- Pico de venta en el turno {pico['turno']} ({num(pico['pax'])} pasajeros). "
+                 f"El {_pct(sum(t['pax'] for t in pt[mitad:]) / tot, 0)} de los pasajeros se captó en la segunda mitad de la partida.")
+        l.append(f"- El precio medio por pasajero pasó de {_eur(pt[0]['precio'])} en el turno 1 a {_eur(pt[-1]['precio'])} en el último "
+                 "(depende también de la mezcla de rutas: al final pesan más los vuelos cortos, que son más baratos).")
+        peor_final = pt[-1]["spill"] > pt[0]["spill"]
+        l.append("- La demanda sin atender " + ("creció" if peor_final else "bajó") + " entre el primer y el último turno: "
+                 + ("los vuelos se fueron llenando y parte de la demanda tardía ya no encontró plaza." if peor_final
+                    else "los vuelos tenían plazas hasta el final; la demanda tardía se pudo atender."))
+    if eventos:
+        l += ["", "## Escenario de demanda aplicado por el GM"]
+        for e in eventos:
+            l.append(f"- Desde el turno {e['turno']}: {red.nombre_od(e['od'])} al {num(100 * e['factor'])} % de la demanda base.")
+
+    l += ["", "## Lecturas para comentar"]
+    despl = max(inf["roles"], key=lambda r: inf["roles"][r]["desplazamiento"])
+    l.append(f"- Mayor fuga por desplazamiento: {_etq(red, despl)} ({_eur(inf['roles'][despl]['rev_desplazado'])}, {_pct(inf['roles'][despl]['desplazamiento'])}).")
+    mejor_ocu = max(((a, rid, x["ocupacion"]) for a, rr in inf["aerolineas"].items() for rid, x in rr.items()), key=lambda t: t[2])
+    peor_ocu = min(((a, rid, x["ocupacion"]) for a, rr in inf["aerolineas"].items() for rid, x in rr.items()), key=lambda t: t[2])
+    l.append(f"- Mayor ocupación: {mejor_ocu[0]} en {mejor_ocu[1]} ({_pct(mejor_ocu[2])}); menor: {peor_ocu[0]} en {peor_ocu[1]} ({_pct(peor_ocu[2])}).")
+    cask = sorted(al.values(), key=lambda a: a["cask"])
+    l.append(f"- CASK: {cask[0]['nombre']} ({num(100 * cask[0]['cask'], 3)} cént.) frente a {cask[-1]['nombre']} ({num(100 * cask[-1]['cask'], 3)} cént.): "
+             "una parte del resultado viene de la estructura de costes, no de la gestión de ingresos.")
+    for rid in red.largos:
+        rs = sorted(((a, x["ocupacion"]) for a, rr in inf["aerolineas"].items() for r2, x in rr.items() if r2 == rid), key=lambda t: -t[1])
+        l.append(f"- {rid}: la ocupación va de {_pct(rs[-1][1])} ({rs[-1][0]}) a {_pct(rs[0][1])} ({rs[0][0]}).")
+
     l += ["", "## Para el debrief",
+          f"- {g['nombre']} ganó con {_pct(g['resultado'] / g['ingresos'] if g['ingresos'] else 0)} de margen sobre ingresos: ¿ganó por ingresos, por costes o por ambos?",
           "- ¿Quién protegió plazas del tramo largo para el conectante y quién las vendió baratas en el corto?",
-          f"- ¿Se coordinó la alianza entre sus {len(red.ods)} analistas o cada uno optimizó su OD?",
-          "- ¿El precio del conectante respetó que la mañana tiene menos disposición a pagar que el mediodía?"]
+          f"- ¿Se coordinó la alianza entre sus {len(red.ods)} analistas o cada uno optimizó su OD? ¿Quién tuvo más spill y quién más spoilage, y por qué?",
+          "- ¿Dónde se subió el precio demasiado pronto o demasiado tarde? Compara el precio de cada turno con la dinámica de la venta.",
+          "- ¿El precio del conectante respetó que la mañana tiene menos disposición a pagar que el mediodía?",
+          "- ¿Qué habríais hecho distinto sabiendo que el coste de los vuelos se carga el día de la salida?"]
+    if eventos:
+        l.append("- ¿Cómo reaccionó cada equipo al cambio de demanda del escenario?")
     return "\n".join(l)
